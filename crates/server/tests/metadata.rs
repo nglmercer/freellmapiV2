@@ -778,6 +778,44 @@ async fn case_distinct_reviewed_decisions_do_not_overwrite_each_other() {
 }
 
 #[tokio::test]
+async fn canonical_and_provider_model_requests_have_distinct_review_identities() {
+    let app = common::setup().await;
+    let canonical = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({"modelId":"google/case-target","reason":"canonical scoped request"}),
+    )
+    .await;
+    assert_eq!(canonical.status, 200, "{}", canonical.text);
+    let provider = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({"modelId":"case-target","provider":"google","reason":"provider scoped request"}),
+    )
+    .await;
+    assert_eq!(provider.status, 200, "{}", provider.text);
+    assert_ne!(
+        canonical.body["sourceModelId"].as_str().unwrap(),
+        provider.body["sourceModelId"].as_str().unwrap()
+    );
+    let decisions: i64 = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT COUNT(*) FROM metadata_match_decisions WHERE source='model-requests' AND source_model_id IN (?1,?2)",
+            rusqlite::params![
+                canonical.body["sourceModelId"].as_str().unwrap(),
+                provider.body["sourceModelId"].as_str().unwrap()
+            ],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(decisions, 2);
+}
+
+#[tokio::test]
 async fn model_request_enters_match_queue_and_resolution_updates_effective_value() {
     let app = common::setup().await;
     {
@@ -1106,7 +1144,7 @@ async fn model_request_without_fields_creates_pending_identity_evidence() {
         .lock()
         .await
         .query_row(
-            "SELECT metric,match_status FROM model_metadata_observations WHERE source='model-requests' AND source_model_id='new-model-candidate'",
+            "SELECT metric,match_status FROM model_metadata_observations WHERE source='model-requests' AND source_model_id='canonical:new-model-candidate'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1117,7 +1155,7 @@ async fn model_request_without_fields_creates_pending_identity_evidence() {
         .lock()
         .await
         .query_row(
-            "SELECT decision FROM metadata_match_decisions WHERE source='model-requests' AND source_model_id='new-model-candidate'",
+            "SELECT decision FROM metadata_match_decisions WHERE source='model-requests' AND source_model_id='canonical:new-model-candidate'",
             [],
             |r| r.get(0),
         )

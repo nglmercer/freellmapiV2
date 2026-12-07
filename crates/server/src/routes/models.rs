@@ -79,10 +79,17 @@ async fn submit_model_request(Json(body): Json<ModelRequestBody>) -> Result<Json
     if model_id.is_empty() || model_id.len() > 512 {
         return Err(ApiError::new(400, "modelId must be 1..512 characters"));
     }
-    if provider.is_some_and(|p| p.len() > 128) {
+    if provider.is_some_and(|p| {
+        p.len() > 128
+            || !p.chars().enumerate().all(|(i, c)| {
+                c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || (i > 0 && matches!(c, '-' | '_' | '.'))
+            })
+    }) {
         return Err(ApiError::new(
             400,
-            "provider must be at most 128 characters",
+            "provider must be a lowercase alphanumeric id, with optional '-', '_' or '.'",
         ));
     }
     if reason.is_empty() || reason.len() > 1000 {
@@ -98,7 +105,7 @@ async fn submit_model_request(Json(body): Json<ModelRequestBody>) -> Result<Json
     let source = submissions::MODEL_REQUEST_SOURCE;
     let source_model_id = provider
         .map(|p| format!("{p}/{model_id}"))
-        .unwrap_or_else(|| model_id.to_string());
+        .unwrap_or_else(|| format!("canonical:{model_id}"));
     let observations = match body.fields.as_ref().filter(|f| !f.is_empty()) {
         Some(fields) => submissions::observations_from_fields(
             source,
