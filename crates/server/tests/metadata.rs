@@ -977,8 +977,8 @@ async fn conflicting_enabled_sources_are_queued_without_automatic_resolution() {
     let _app = common::setup().await;
     let id = model_id().await;
     let mut conn = db().lock().await;
-    persistence::ingest(&mut conn, "models-dev", &fixture("models-dev")).unwrap();
     persistence::ingest(&mut conn, "litellm", &fixture("litellm")).unwrap();
+    persistence::ingest(&mut conn, "models-dev", &fixture("models-dev")).unwrap();
 
     let queued = server::services::model_metadata::conflicts::detect_conflicts(&conn, 0).unwrap();
     assert!(queued > 0);

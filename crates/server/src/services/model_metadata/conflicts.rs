@@ -47,7 +47,7 @@ pub fn detect_conflicts(conn: &Connection, tolerance_percent: u64) -> rusqlite::
                 e.observation_id IS NOT NULL
          FROM model_metadata_observations o
          JOIN metadata_sources s ON s.id=o.source
-         LEFT JOIN model_metadata_effective e ON e.target_key=o.target_key AND e.metric=o.metric
+         LEFT JOIN model_metadata_effective e ON e.target_key=o.target_key AND e.metric=o.metric AND e.observation_id=o.id
          WHERE s.enabled=1 AND o.target_key!='' AND o.match_status='matched'
          ORDER BY o.target_key,o.scope,o.metric,o.id",
     )?;
