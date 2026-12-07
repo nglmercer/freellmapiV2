@@ -12,13 +12,38 @@ use super::kilo::fetch_models_from_kilo;
 use super::mistral::fetch_models_from_mistral;
 use super::together::fetch_models_from_together;
 
-/// Read a numeric field (numbers directly, strings coerced).
-pub(crate) fn price(v: Option<&serde_json::Value>) -> f64 {
-    match v {
-        Some(serde_json::Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(serde_json::Value::String(s)) => s.trim().parse().unwrap_or(0.0),
-        _ => 0.0,
+/// Read a numeric field only when it is explicitly present and numeric
+/// (JSON numbers directly, numeric strings coerced).
+pub(crate) fn price_value(v: Option<&serde_json::Value>) -> Option<f64> {
+    let value = match v {
+        Some(serde_json::Value::Number(n)) => n.as_f64(),
+        Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
+        _ => None,
+    }?;
+    (value.is_finite() && value >= 0.0).then_some(value)
+}
+
+/// Build pricing only when both sides are explicit. Missing input/output
+/// evidence is unknown rather than zero.
+pub(crate) fn complete_pricing(
+    pricing: Option<&serde_json::Value>,
+    input_key: &str,
+    output_key: &str,
+) -> Option<Pricing> {
+    let pricing = pricing.filter(|p| !p.is_null())?;
+    Some(Pricing {
+        prompt: price_value(pricing.get(input_key))?,
+        completion: price_value(pricing.get(output_key))?,
+    })
+}
+
+/// Derive free-tier evidence only from explicit provider data: an OpenRouter-
+/// style `:free` suffix or a complete zero input/output price pair.
+pub fn free_tier_from_pricing(id: &str, pricing: Option<Pricing>) -> Option<bool> {
+    if id.to_ascii_lowercase().ends_with(":free") {
+        return Some(true);
     }
+    pricing.map(|p| p.prompt == 0.0 && p.completion == 0.0)
 }
 
 /// Fetch models from OpenRouter's `/models` endpoint (requires an API key).
@@ -71,16 +96,7 @@ pub async fn fetch_models_from_openrouter(provider: &ProviderConfig) -> Vec<Mode
                                 .filter(|&n| n != 0)
                         })
                         .unwrap_or(0);
-                    let pricing = m.get("pricing").and_then(|p| {
-                        if p.is_null() {
-                            None
-                        } else {
-                            Some(Pricing {
-                                prompt: price(p.get("prompt")),
-                                completion: price(p.get("completion")),
-                            })
-                        }
-                    });
+                    let pricing = complete_pricing(m.get("pricing"), "prompt", "completion");
                     models.push(Model {
                         id: id.clone(),
                         name,
@@ -94,7 +110,7 @@ pub async fn fetch_models_from_openrouter(provider: &ProviderConfig) -> Vec<Mode
                             .get("description")
                             .and_then(|v| v.as_str())
                             .map(|s| s.to_string()),
-                        free_tier: None,
+                        free_tier: free_tier_from_pricing(&id, pricing),
                     });
                 }
             }
@@ -226,5 +242,38 @@ pub async fn fetch_by_provider(provider: &str, config: &ProviderConfig) -> Optio
         "together" => Some(fetch_models_from_together(config).await),
         "cohere" => Some(fetch_models_from_cohere(config).await),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn incomplete_or_invalid_pricing_is_unknown_not_zero() {
+        assert_eq!(
+            complete_pricing(Some(&json!({"prompt": 0})), "prompt", "completion"),
+            None
+        );
+        assert_eq!(
+            complete_pricing(
+                Some(&json!({"prompt": "not-a-price", "completion": 0})),
+                "prompt",
+                "completion"
+            ),
+            None
+        );
+        assert_eq!(
+            complete_pricing(
+                Some(&json!({"prompt": "0", "completion": 0})),
+                "prompt",
+                "completion"
+            ),
+            Some(Pricing {
+                prompt: 0.0,
+                completion: 0.0
+            })
+        );
     }
 }

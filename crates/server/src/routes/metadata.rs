@@ -59,6 +59,38 @@ pub async fn list_sources() -> Result<Json<Value>, ApiError> {
         let row=conn.query_row("SELECT enabled,ttl_seconds,status,last_success,last_failure,last_error,next_attempt FROM metadata_sources WHERE id=?1",[d.id],|r|Ok(json!({"id":d.id,"enabled":r.get::<_,bool>(0)?,"ttlSeconds":r.get::<_,i64>(1)?,"status":r.get::<_,String>(2)?,"lastSuccess":r.get::<_,Option<String>>(3)?,"lastFailure":r.get::<_,Option<String>>(4)?,"error":r.get::<_,Option<String>>(5)?,"nextAttempt":r.get::<_,i64>(6)?,"configured":d.configured,"attribution":d.attribution,"license":d.license,"domains":d.domains}))).map_err(sql_error)?;
         result.push(row);
     }
+    let known: std::collections::HashSet<String> = result
+        .iter()
+        .filter_map(|row| row["id"].as_str().map(str::to_owned))
+        .collect();
+    let mut stmt = conn
+        .prepare("SELECT id,enabled,ttl_seconds,status,last_success,last_failure,last_error,next_attempt FROM metadata_sources ORDER BY id")
+        .map_err(sql_error)?;
+    let dynamic = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "id":r.get::<_,String>(0)?,
+                "enabled":r.get::<_,bool>(1)?,
+                "ttlSeconds":r.get::<_,i64>(2)?,
+                "status":r.get::<_,String>(3)?,
+                "lastSuccess":r.get::<_,Option<String>>(4)?,
+                "lastFailure":r.get::<_,Option<String>>(5)?,
+                "error":r.get::<_,Option<String>>(6)?,
+                "nextAttempt":r.get::<_,i64>(7)?,
+                "configured":true,
+                "attribution":"User or agent contribution",
+                "license":"Submitter-provided evidence",
+                "domains":Vec::<String>::new(),
+            }))
+        })
+        .map_err(sql_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(sql_error)?;
+    result.extend(
+        dynamic
+            .into_iter()
+            .filter(|row| !row["id"].as_str().is_some_and(|id| known.contains(id))),
+    );
     Ok(Json(json!(result)))
 }
 #[derive(Deserialize)]
@@ -84,6 +116,133 @@ async fn update_source(
     tx.commit().map_err(sql_error)?;
     Ok(Json(json!({"ok":true})))
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentObservation {
+    source_model_id: String,
+    model_id: String,
+    provider: Option<String>,
+    canonical_hint: Option<String>,
+    metric: String,
+    value: Value,
+    scope: Option<metadata::types::MetricScope>,
+    observed_at: Option<String>,
+    benchmark_version: Option<String>,
+    confidence: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentObservationsBody {
+    agent_id: String,
+    reason: String,
+    observations: Vec<AgentObservation>,
+}
+
+/// `POST /observations` — authenticated agent evidence ingestion. Agents are
+/// isolated into low-authority source identities; submissions are always
+/// unverified and participate only through the normal resolver/review rules.
+pub async fn submit_observations(
+    Json(body): Json<AgentObservationsBody>,
+) -> Result<Json<Value>, ApiError> {
+    let agent_id = body.agent_id.trim();
+    let reason = body.reason.trim();
+    if !metadata::submissions::valid_agent_id(agent_id) {
+        return Err(ApiError::new(
+            400,
+            "agentId must be 2..64 lowercase alphanumeric characters, '-' or '_'",
+        ));
+    }
+    if reason.is_empty() || reason.len() > 1000 {
+        return Err(ApiError::new(400, "reason must be 1..1000 characters"));
+    }
+    if body.observations.is_empty() || body.observations.len() > 200 {
+        return Err(ApiError::new(400, "Submit 1..200 observations"));
+    }
+
+    let source = format!("agent:{agent_id}");
+    let mut observations = Vec::with_capacity(body.observations.len());
+    for input in &body.observations {
+        if input.source_model_id.trim().is_empty()
+            || input.model_id.trim().is_empty()
+            || input.provider.as_deref().is_some_and(|p| p.len() > 128)
+            || input
+                .canonical_hint
+                .as_deref()
+                .is_some_and(|h| h.len() > 512)
+            || input.observed_at.as_deref().is_some_and(|v| v.len() > 128)
+            || input
+                .benchmark_version
+                .as_deref()
+                .is_some_and(|v| v.len() > 128)
+        {
+            return Err(ApiError::new(
+                400,
+                "Observation identity fields are invalid",
+            ));
+        }
+        let provider = input
+            .provider
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty());
+        let scope = input.scope.unwrap_or_else(|| {
+            if provider.is_some() {
+                metadata::types::MetricScope::ProviderDeployment
+            } else {
+                metadata::types::MetricScope::CanonicalModel
+            }
+        });
+        observations.push(
+            metadata::submissions::build_observation(
+                &source,
+                input.source_model_id.trim(),
+                input.model_id.trim(),
+                provider,
+                input
+                    .canonical_hint
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|h| !h.is_empty()),
+                input.metric.trim(),
+                &input.value,
+                scope,
+                reason,
+                agent_id,
+                input
+                    .confidence
+                    .unwrap_or(metadata::submissions::MAX_CONFIDENCE),
+                input.observed_at.clone(),
+                input.benchmark_version.clone(),
+            )
+            .map_err(|e| ApiError::new(400, e))?,
+        );
+    }
+
+    let mut conn = db().lock().await;
+    metadata::submissions::ensure_source(&conn, &source).map_err(sql_error)?;
+    let result = persistence::ingest(&mut conn, &source, &observations).map_err(sql_error)?;
+    let tolerance = crate::config::get()
+        .metadata
+        .conflict_numeric_tolerance_percent;
+    if let Err(error) = metadata::conflicts::detect_conflicts(&conn, tolerance) {
+        tracing::error!(source = %source, %error, "metadata conflict detection failed");
+    }
+    let mut identities = observations
+        .iter()
+        .map(|o| o.source_model_id.clone())
+        .collect::<Vec<_>>();
+    identities.sort();
+    identities.dedup();
+    for key in identities {
+        metadata::submissions::record_submission_audit(&conn, &source, &key, reason)
+            .map_err(sql_error)?;
+    }
+    Ok(Json(
+        serde_json::to_value(result).unwrap_or_else(|_| json!({"status":"failed"})),
+    ))
+}
+
 async fn sync() -> Json<Value> {
     Json(json!({"sources":metadata::refresh::refresh(true).await}))
 }
@@ -108,7 +267,7 @@ async fn matches(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
         return Err(ApiError::new(400, "Invalid match status"));
     }
     let conn = db().lock().await;
-    let mut stmt=conn.prepare("SELECT MIN(id),source,source_model_id,model_id,provider,canonical_hint,COUNT(*) FROM model_metadata_observations WHERE match_status=?1 GROUP BY source,source_model_id ORDER BY source,source_model_id LIMIT ?2 OFFSET ?3").map_err(sql_error)?;
+    let mut stmt=conn.prepare("SELECT MIN(o.id),o.source,o.source_model_id,o.model_id,o.provider,o.canonical_hint,COUNT(*) FROM model_metadata_observations o WHERE (o.match_status=?1 OR (?1='ambiguous' AND EXISTS(SELECT 1 FROM metadata_match_decisions d WHERE d.source=o.source AND d.source_model_id=o.source_model_id AND d.decision='ambiguous')) OR (?1='unmatched' AND EXISTS(SELECT 1 FROM metadata_match_decisions d WHERE d.source=o.source AND d.source_model_id=o.source_model_id AND d.decision='pending'))) GROUP BY o.source,o.source_model_id ORDER BY o.source,o.source_model_id LIMIT ?2 OFFSET ?3").map_err(sql_error)?;
     let rows=stmt.query_map(params![status,limit,offset],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"source":r.get::<_,String>(1)?,"sourceModelId":r.get::<_,String>(2)?,"modelId":r.get::<_,String>(3)?,"provider":r.get::<_,Option<String>>(4)?,"canonicalHint":r.get::<_,Option<String>>(5)?,"observations":r.get::<_,i64>(6)?}))).map_err(sql_error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_error)?;
     Ok(Json(json!({"data":rows,"limit":limit,"offset":offset})))
 }
@@ -157,12 +316,24 @@ async fn resolve(Path(id): Path<i64>, Json(p): Json<Resolution>) -> Result<Json<
         tx.execute("INSERT INTO model_aliases(canonical_model_id,source,source_model_id,confidence,verified) VALUES(?1,?2,?3,1,1) ON CONFLICT(source,source_model_id) DO UPDATE SET canonical_model_id=excluded.canonical_model_id,confidence=1,verified=1",params![c,source,key]).map_err(sql_error)?;
     }
     tx.execute("UPDATE model_metadata_observations SET canonical_model_id=?1,match_status=CASE WHEN ?2='rejected' THEN 'rejected' WHEN scope='canonicalModel' OR deployment_id IS NOT NULL THEN 'matched' ELSE 'canonicalOnly' END,target_key=CASE WHEN ?2='rejected' THEN '' WHEN deployment_id IS NOT NULL THEN 'd:'||deployment_id WHEN scope='canonicalModel' THEN 'c:'||?1 ELSE '' END WHERE source=?3 AND source_model_id=?4",params![p.canonical_model_id,decision,source,key]).map_err(sql_error)?;
+    if decision == "matched" && (source == "model-requests" || source.starts_with("agent:")) {
+        tx.execute(
+            "UPDATE model_metadata_observations SET verified=1 WHERE source=?1 AND source_model_id=?2",
+            params![source, key],
+        )
+        .map_err(sql_error)?;
+    }
     if let Some(c) = p.canonical_model_id {
         tx.execute("UPDATE models SET canonical_model_id=?1 WHERE id IN (SELECT deployment_id FROM model_metadata_observations WHERE source=?2 AND source_model_id=?3 AND deployment_id IS NOT NULL)",params![c,source,key]).map_err(sql_error)?;
         tx.execute("UPDATE model_metadata_observations SET canonical_model_id=?1 WHERE deployment_id IN (SELECT deployment_id FROM model_metadata_observations WHERE source=?2 AND source_model_id=?3 AND deployment_id IS NOT NULL)",params![c,source,key]).map_err(sql_error)?;
     }
     persistence::recompute(&tx).map_err(sql_error)?;
     tx.commit().map_err(sql_error)?;
+    // A reviewed canonical decision can also make provider-scoped contributed
+    // evidence eligible for an existing deployment. Reconcile identities after
+    // the decision transaction; rematching is deliberately read-only about
+    // collection timestamps and performs no network refresh.
+    persistence::rematch(&mut conn).map_err(sql_error)?;
     Ok(Json(json!({"ok":true})))
 }
 pub async fn detail(Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {

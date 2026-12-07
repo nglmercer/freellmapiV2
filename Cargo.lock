@@ -1332,6 +1332,7 @@ name = "getmodelsapi"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures",
  "rand 0.9.5",
  "regex",
  "reqwest",

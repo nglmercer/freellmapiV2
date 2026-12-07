@@ -1,17 +1,10 @@
 //! Kilo models API client.
 
-use crate::types::{Model, Pricing, ProviderConfig};
+use crate::types::{Model, ProviderConfig};
 use crate::utils::http::{get_json, HttpConfig};
-use std::time::Duration;
 
-/// Read a numeric pricing field, coercing JSON strings.
-fn price(v: Option<&serde_json::Value>) -> f64 {
-    match v {
-        Some(serde_json::Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(serde_json::Value::String(s)) => s.trim().parse().unwrap_or(0.0),
-        _ => 0.0,
-    }
-}
+use super::providers::{complete_pricing, free_tier_from_pricing};
+use std::time::Duration;
 
 /// Fetch models from Kilo's `/models` endpoint.
 pub async fn fetch_models_from_kilo(provider: &ProviderConfig) -> Vec<Model> {
@@ -51,16 +44,7 @@ pub async fn fetch_models_from_kilo(provider: &ProviderConfig) -> Vec<Model> {
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| provider.name.clone());
-                    let pricing = m.get("pricing").and_then(|p| {
-                        if p.is_null() {
-                            None
-                        } else {
-                            Some(Pricing {
-                                prompt: price(p.get("prompt")),
-                                completion: price(p.get("completion")),
-                            })
-                        }
-                    });
+                    let pricing = complete_pricing(m.get("pricing"), "prompt", "completion");
                     models.push(Model {
                         id: id.clone(),
                         name,
@@ -78,7 +62,7 @@ pub async fn fetch_models_from_kilo(provider: &ProviderConfig) -> Vec<Model> {
                             .get("description")
                             .and_then(|v| v.as_str())
                             .map(|s| s.to_string()),
-                        free_tier: None,
+                        free_tier: free_tier_from_pricing(&id, pricing),
                     });
                 }
             }

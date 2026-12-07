@@ -29,8 +29,8 @@ Back up a real installation before upgrading, e.g. `sqlite3 data/freeapi.db '.ba
 |---|---|---|
 | Artificial Analysis | Enabled; requires `ARTIFICIAL_ANALYSIS_API_KEY` | Free endpoint's intelligence/coding/agentic and named capability indices, source UUID/slug, numeric index version, model-wide median TPS, TTFT/end-to-end latency when present, input/output/cache prices, release/publisher |
 | Models.dev | Enabled; public | Provider/model IDs, canonical hints for review, family/name/description, context/input/output limits, modalities, explicit tools/reasoning/schema support, release, open-weight flag, input/output/cache prices |
-| OpenRouter | Disabled until enabled in Sources | Exact catalog variants including `:free`, supported parameters, modalities, context/max output, per-token prices converted to per-million, explicit zero-token-price evidence |
-| LiteLLM | Disabled until enabled in Sources | Provider-scoped cost/specification fallback, explicit capability booleans, limits, per-token and cache prices converted to per-million |
+| OpenRouter | Enabled; public catalog | Exact catalog variants including `:free`, supported parameters, modalities, context/max output, per-token prices converted to per-million, explicit zero-token-price evidence |
+| LiteLLM | Enabled; public catalog | Provider-scoped cost/specification fallback, explicit capability booleans, limits, per-token and cache prices converted to per-million |
 | Hugging Face Hub | Disabled and requires explicit repo list | Public repo ID, model type, card license, safetensors total parameters when exposed; canonical identity evidence only |
 
 For Hugging Face set `sources.huggingface_metadata_repos = ["owner/model", "other/model"]` in `config.toml` (at most 20 validated repository IDs) and enable the source. No Hub-wide scans, gated/private access bypass, or inference probes occur. Missing model-card fields are absent evidence, not guesses. A Hub repository is not a hosting deployment.
@@ -78,9 +78,13 @@ Every route below uses the existing `/api` admin bearer authentication, includin
 | `GET /api/metadata/sync/status` | Latest 100 completed source runs; Sources also exposes current refreshing state. |
 | `GET /api/metadata/matches` | `status` is unmatched/ambiguous/matched/rejected/canonicalOnly; paginated source identities. Canonical hints are unverified suggestions. |
 | `POST /api/metadata/matches/{id}/resolve` | `{canonicalModelId:number,reason:string}` or `{reject:true,reason:string}`. Required reason; rejected decisions survive resync. Recomputes cached evidence without HTTP. |
+| `POST /api/models/requests` | `{modelId,provider?,fields?,reason,submitter?}` creates low-confidence pending contributed evidence and a review decision; resolution uses the existing match endpoint. Convenience fields include `contextWindow`, `freeTier`, capability names and `pricing`. |
+| `POST /api/metadata/observations` | Agent-ingested typed observations. Accepts an owner dashboard session or API key. `{agentId,reason,observations:[...]}`; each agent receives an isolated low-authority `agent:<id>` source, confidence is capped, evidence is unverified, and actor/reason provenance is preserved. |
 | `GET /api/metadata/matches/{id}/audit` | Last 100 decisions, previous/new canonical IDs and reasons. |
 | `GET/PATCH /api/routing/policy` | Read/replace validated administrative routing constraints and weights. No tokens or credentials stored in this policy. |
 | `POST /api/routing/simulate` | Validated policy plus input/output token estimates; selected eligible model and per-candidate reasons, score, estimated deployment cost, source evidence. No inference calls. |
+
+After a successful source sync, enabled cross-source-comparable evidence is compared with the currently selected effective value. Boolean/text/JSON differences require exact equality; numeric differences can use `metadata.conflict_numeric_tolerance_percent` (default `0`) in `config.toml`. Discrepancies create audited `ambiguous` review decisions without suppressing evidence or selecting a winner.
 
 Effective fields include typed `value`, `unit`, `source`, `scope`, `confidence`, collection/claimed timestamps, freshness, version, verified state, selection reason and conflict indicator. Detail also exposes candidate values and original price units. Local metrics carry sample count. Read pagination is bounded, and all value filters use parameters or fixed SQL allowlists. Deployments per expanded group and raw candidates are capped to keep individual responses bounded.
 

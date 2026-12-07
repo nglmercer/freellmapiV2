@@ -32,13 +32,13 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 pub fn recompute(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM model_metadata_effective", [])?;
     conn.execute_batch("INSERT INTO model_metadata_effective(target_key,metric,observation_id,selection_reason)
-    SELECT target_key,metric,id,'verified, field authority, freshness, confidence, stable source ID' FROM (
+    SELECT target_key,metric,id,'verified, freshness, field/source authority, collection time, confidence, stable source ID' FROM (
       SELECT o.*,ROW_NUMBER() OVER (PARTITION BY target_key,metric ORDER BY
         verified DESC,
         CASE WHEN datetime(fetched_at)>=datetime('now','-'||s.ttl_seconds||' seconds') THEN 1 ELSE 0 END DESC,
         CASE WHEN source='manual' THEN 100 WHEN scope='providerDeployment' AND source='openrouter' THEN 90
              WHEN source='artificial-analysis' AND metric LIKE 'benchmark.%' THEN 90
-             WHEN source='models-dev' THEN 70 WHEN source='litellm' THEN 40 ELSE 50 END DESC,
+             WHEN source='models-dev' THEN 70 WHEN source='litellm' THEN 40 WHEN source LIKE 'agent:%' THEN 20 WHEN source='model-requests' THEN 10 ELSE 50 END DESC,
         fetched_at DESC,confidence DESC,source ASC,o.id ASC) AS position
       FROM model_metadata_observations o JOIN metadata_sources s ON s.id=o.source
       WHERE s.enabled=1 AND match_status='matched' AND target_key!=''

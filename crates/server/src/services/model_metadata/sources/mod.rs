@@ -99,9 +99,9 @@ impl ModelMetadataSource for CatalogSource {
         let (url, attribution, license, domains, ttl, enabled): (&str, &str, &str, &[&str], i64, bool) = match self.0 {
             "artificial-analysis" => ("https://artificialanalysis.ai/api/v2/language/models/free", "Artificial Analysis", "Artificial Analysis API terms; attribution required", &["benchmarks", "performance", "pricing"], 86400, true),
             "models-dev" => ("https://models.dev/api.json", "Models.dev / Anomaly", "MIT", &["catalog", "capabilities", "context", "pricing"], 86400, true),
-            "openrouter" => ("https://openrouter.ai/api/v1/models", "OpenRouter", "OpenRouter API terms", &["deployments", "capabilities", "context", "pricing"], 21600, false),
+            "openrouter" => ("https://openrouter.ai/api/v1/models", "OpenRouter", "OpenRouter API terms", &["deployments", "capabilities", "context", "pricing"], 21600, true),
             "huggingface" => ("https://huggingface.co/api/models/", "Hugging Face Hub", "Hub API terms; model-specific license", &["identity", "license", "parameters"], 86400, false),
-            _ => ("https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json", "LiteLLM / BerriAI", "MIT, copyright Berri AI", &["catalog", "capabilities", "pricing"], 86400, false),
+            _ => ("https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json", "LiteLLM / BerriAI", "MIT, copyright Berri AI", &["catalog", "capabilities", "pricing"], 86400, true),
         };
         SourceDefinition {
             id: self.0,
