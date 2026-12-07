@@ -990,6 +990,9 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
     .await;
     assert_eq!(created_key.status, 200, "{}", created_key.text);
     let scoped_key = created_key.body["key"].as_str().unwrap().to_string();
+    let metadata_key_cannot_infer =
+        common::request(&app.app, "GET", "/v1/models", Some(&scoped_key), None).await;
+    assert_eq!(metadata_key_cannot_infer.status, 403);
     let response = common::request(
         &app.app,
         "POST",

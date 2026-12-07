@@ -374,6 +374,7 @@ pub async fn require_metadata_write(mut request: Request, next: Next) -> Respons
 pub enum Rejection {
     MissingCredential,
     InvalidCredential,
+    InsufficientScope,
 }
 
 impl IntoResponse for Rejection {
@@ -385,9 +386,17 @@ impl IntoResponse for Rejection {
             Self::InvalidCredential => {
                 "Invalid API key. Create one in the dashboard Settings page."
             }
+            Self::InsufficientScope => {
+                "API key requires the inference scope. Legacy unscoped keys retain inference access."
+            }
         };
         tracing::info!("[Auth] Rejected API request: {message}");
-        unauthorized(message, "authentication_error")
+        let status = if self == Rejection::InsufficientScope {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::UNAUTHORIZED
+        };
+        unauthorized_with_status(status, message, "authentication_error")
     }
 }
 
@@ -399,8 +408,14 @@ pub async fn authorize_api_request(
     headers: HeaderMap,
 ) -> Result<(), Rejection> {
     if let Some(key) = bearer_token(&headers).or_else(|| header_value(&headers, "x-api-key")) {
-        if state().api_keys.authenticate(&key, None).await.is_ok() {
-            return Ok(());
+        if let Ok(key) = state().api_keys.authenticate(&key, None).await {
+            // Legacy keys predate scopes and retain inference access. Once a
+            // key has explicit scopes, inference must be granted explicitly so
+            // metadata-only agent keys cannot consume provider quota.
+            if key.scopes.is_empty() || key.scopes.iter().any(|scope| scope == "inference") {
+                return Ok(());
+            }
+            return Err(Rejection::InsufficientScope);
         }
     }
     if session_principal(method, uri, headers.clone())
@@ -458,8 +473,12 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 fn unauthorized(message: &str, kind: &str) -> Response {
+    unauthorized_with_status(StatusCode::UNAUTHORIZED, message, kind)
+}
+
+fn unauthorized_with_status(status: StatusCode, message: &str, kind: &str) -> Response {
     (
-        StatusCode::UNAUTHORIZED,
+        status,
         Json(json!({ "error": { "message": message, "type": kind } })),
     )
         .into_response()

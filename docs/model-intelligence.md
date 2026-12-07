@@ -84,7 +84,7 @@ Every route below uses the existing `/api` admin bearer authentication, includin
 | `GET/PATCH /api/routing/policy` | Read/replace validated administrative routing constraints and weights. No tokens or credentials stored in this policy. |
 | `POST /api/routing/simulate` | Validated policy plus input/output token estimates; selected eligible model and per-candidate reasons, score, estimated deployment cost, source evidence. No inference calls. |
 
-Metadata-writing agents need a key created with `POST /api/auth/api-key/create` and JSON such as `{"name":"research-agent","scopes":["metadata:write"]}`; ordinary inference keys are refused with 403.
+Metadata-writing agents need a key created with `POST /api/auth/api-key/create` and JSON such as `{"name":"research-agent","scopes":["metadata:write"]}`; ordinary inference keys are refused with 403. Add the `inference` scope as well only when the same credential should also consume inference; legacy unscoped keys retain inference access for compatibility.
 
 After a successful source sync, enabled cross-source-comparable evidence is compared with the currently selected effective value. Boolean/text/JSON differences require exact equality; numeric differences can use `metadata.conflict_numeric_tolerance_percent` (default `0`) in `config.toml`. Discrepancies create audited `ambiguous` review decisions without suppressing evidence or selecting a winner.
 
