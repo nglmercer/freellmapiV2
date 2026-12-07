@@ -109,11 +109,13 @@ pub async fn sync_models() -> Result<SyncResult, String> {
 }
 
 async fn sync_models_inner(started_at: &str, log_id: i64) -> Result<SyncResult, String> {
-    let external_models = getmodelsapi::get_models(getmodelsapi::GetModelsOptions {
+    let discovery = getmodelsapi::get_models_with_status(getmodelsapi::GetModelsOptions {
         limit: Some(2000),
         ..Default::default()
     })
     .await;
+    let external_models = discovery.models;
+    let completed_providers: HashSet<String> = discovery.completed_providers.into_iter().collect();
 
     let mut result = SyncResult {
         total_discovered: external_models.len() as i64,
@@ -253,7 +255,14 @@ async fn sync_models_inner(started_at: &str, log_id: i64) -> Result<SyncResult, 
     }
 
     for (key, model) in &current_map {
-        if !seen_keys.contains(key) && model.source == "getmodelsapi" && model.enabled == 1 {
+        if !seen_keys.contains(key)
+            && missing_model_is_stale(
+                &model.platform,
+                &model.source,
+                model.enabled,
+                &completed_providers,
+            )
+        {
             disables.push(model.id);
             result.disabled += 1;
             result.changes.push(SyncChange {
@@ -439,5 +448,42 @@ fn insert_sync_changes(conn: &Connection, log_id: i64, changes: &[SyncChange]) {
             ],
         )
         .ok();
+    }
+}
+
+fn missing_model_is_stale(
+    platform: &str,
+    source: &str,
+    enabled: i64,
+    completed_providers: &HashSet<String>,
+) -> bool {
+    source == "getmodelsapi" && enabled == 1 && completed_providers.contains(platform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timed_out_provider_is_not_authoritative_for_missing_models() {
+        let completed = HashSet::from(["google".to_string()]);
+        assert!(!missing_model_is_stale(
+            "groq",
+            "getmodelsapi",
+            1,
+            &completed
+        ));
+        assert!(missing_model_is_stale(
+            "google",
+            "getmodelsapi",
+            1,
+            &completed
+        ));
+        assert!(!missing_model_is_stale(
+            "google",
+            "getmodelsapi",
+            0,
+            &completed
+        ));
     }
 }
