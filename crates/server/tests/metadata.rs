@@ -1049,6 +1049,42 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
         second_response.body["source"].as_str().unwrap(),
         source.as_str()
     );
+    let versioned = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(&scoped_key),
+        Some(json!({
+            "agentId":"research-agent",
+            "reason":"Versioned benchmark evidence",
+            "observations":[{
+                "sourceModelId":"google/gemini-2.5-pro",
+                "modelId":"gemini-2.5-pro",
+                "provider":"google",
+                "metric":"price.input",
+                "value":0,
+                "benchmarkVersion":"v2"
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(versioned.status, 200);
+    let matched_queue = common::get(&app.app, "/api/metadata/matches?status=matched").await;
+    let review_item = matched_queue.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["source"].as_str() == Some(source.as_str()))
+        .expect("matched agent identity");
+    let versions: Vec<_> = review_item["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|field| field["metric"] == "price.input")
+        .map(|field| field["benchmarkVersion"].as_str().unwrap().to_string())
+        .collect();
+    assert!(versions.contains(&String::new()));
+    assert!(versions.contains(&"v2".to_string()));
     let sources_response = common::get(&app.app, "/api/metadata/sources").await;
     assert_eq!(sources_response.status, 200);
     assert!(sources_response

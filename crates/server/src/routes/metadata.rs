@@ -272,7 +272,7 @@ async fn matches(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
     let mut stmt=conn.prepare("SELECT MIN(o.id),o.source,o.source_model_id,o.model_id,o.provider,o.canonical_hint,COUNT(*) FROM model_metadata_observations o WHERE (o.match_status=?1 OR (?1='ambiguous' AND EXISTS(SELECT 1 FROM metadata_match_decisions d WHERE d.source=o.source AND d.source_model_id=o.source_model_id AND d.decision='ambiguous')) OR (?1='unmatched' AND EXISTS(SELECT 1 FROM metadata_match_decisions d WHERE d.source=o.source AND d.source_model_id=o.source_model_id AND d.decision='pending'))) GROUP BY o.source,o.source_model_id ORDER BY o.source,o.source_model_id LIMIT ?2 OFFSET ?3").map_err(sql_error)?;
     let mut rows=stmt.query_map(params![status,limit,offset],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"source":r.get::<_,String>(1)?,"sourceModelId":r.get::<_,String>(2)?,"modelId":r.get::<_,String>(3)?,"provider":r.get::<_,Option<String>>(4)?,"canonicalHint":r.get::<_,Option<String>>(5)?,"observations":r.get::<_,i64>(6)?}))).map_err(sql_error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_error)?;
     let mut detail_stmt = conn
-        .prepare("SELECT metric,value_json,unit,scope,confidence,verified FROM model_metadata_observations WHERE source=?1 AND source_model_id=?2 ORDER BY metric")
+        .prepare("SELECT metric,value_json,unit,scope,confidence,verified,benchmark_version FROM model_metadata_observations WHERE source=?1 AND source_model_id=?2 ORDER BY metric")
         .map_err(sql_error)?;
     for row in &mut rows {
         let source = row["source"].as_str().unwrap_or_default().to_string();
@@ -290,6 +290,7 @@ async fn matches(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
                     "scope":r.get::<_,String>(3)?,
                     "confidence":r.get::<_,f64>(4)?,
                     "verified":r.get::<_,bool>(5)?,
+                    "benchmarkVersion":r.get::<_,String>(6)?,
                 }))
             })
             .map_err(sql_error)?
