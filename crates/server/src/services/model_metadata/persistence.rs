@@ -82,8 +82,9 @@ pub fn ingest(
         };
         let val = serde_json::to_string(&o.value).expect("validated value");
         let version = o.benchmark_version.as_deref().unwrap_or("");
-        let prev:Option<String>=tx.prepare_cached("SELECT value_json FROM model_metadata_observations WHERE source=?1 AND source_model_id=?2 AND scope=?3 AND metric=?4 AND benchmark_version=?5")?.query_row(params![source,o.source_model_id,o.scope.key(),o.metric,version],|r|r.get(0)).optional()?;
-        if prev.as_deref() != Some(&val) {
+        let prev:Option<(String,bool)>=tx.prepare_cached("SELECT value_json,verified FROM model_metadata_observations WHERE source=?1 AND source_model_id=?2 AND scope=?3 AND metric=?4 AND benchmark_version=?5")?.query_row(params![source,o.source_model_id,o.scope.key(),o.metric,version],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let update_blocked = prev.as_ref().is_some_and(|(_, verified)| *verified);
+        if !update_blocked && prev.as_ref().map(|(value, _)| value.as_str()) != Some(&val) {
             result.changed += 1;
             if !target.is_empty() {
                 tx.prepare_cached("INSERT INTO model_metric_history(target_key,source,metric,value_json,unit,benchmark_version,changed_at) VALUES(?1,?2,?3,?4,?5,?6,?7)")?.execute(params![target,source,o.metric,val,o.unit,version,o.fetched_at.to_rfc3339()])?;

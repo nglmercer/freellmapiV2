@@ -930,6 +930,49 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
 }
 
 #[tokio::test]
+async fn verified_agent_values_do_not_write_discarded_resubmissions_to_history() {
+    let _app = common::setup().await;
+    let source = "agent:verified-history";
+    let build = |value: i64| {
+        server::services::model_metadata::submissions::build_observation(
+            source,
+            "google/gemini-2.5-pro",
+            "gemini-2.5-pro",
+            Some("google"),
+            None,
+            "price.input",
+            &json!(value),
+            server::services::model_metadata::types::MetricScope::ProviderDeployment,
+            "history regression",
+            "verified-history",
+            0.4,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let mut conn = db().lock().await;
+    server::services::model_metadata::submissions::ensure_source(&conn, source).unwrap();
+    persistence::ingest(&mut conn, source, &[build(1)]).unwrap();
+    conn.execute(
+        "UPDATE model_metadata_observations SET verified=1 WHERE source=?1",
+        [source],
+    )
+    .unwrap();
+    let result = persistence::ingest(&mut conn, source, &[build(2)]).unwrap();
+    assert_eq!(result.changed, 0);
+    let (stored, history_count): (String, i64) = conn
+        .query_row(
+            "SELECT o.value_json,(SELECT COUNT(*) FROM model_metric_history h WHERE h.source=o.source AND h.metric=o.metric) FROM model_metadata_observations o WHERE o.source=?1",
+            [source],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(stored.contains(r#""value":1"#));
+    assert_eq!(history_count, 1);
+}
+
+#[tokio::test]
 async fn conflicting_enabled_sources_are_queued_without_automatic_resolution() {
     let _app = common::setup().await;
     let id = model_id().await;
