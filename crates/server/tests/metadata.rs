@@ -850,6 +850,13 @@ async fn model_request_enters_match_queue_and_resolution_updates_effective_value
         .expect("pending model request in unmatched queue")
         .clone();
     let observation_id = item["id"].as_i64().unwrap();
+    let proposed = item["fields"].as_array().expect("proposed fields in queue");
+    assert!(proposed.iter().any(|field| {
+        field["metric"] == "context.total" && field["value"]["value"] == 128000.0
+    }));
+    assert!(proposed.iter().any(|field| {
+        field["metric"] == "availability.free" && field["value"]["value"] == false
+    }));
 
     let (deployment, canonical): (i64, i64) = {
         let conn = db().lock().await;
