@@ -60,6 +60,11 @@ open = { version = "5.4", optional = true }
 tray-icon = { version = "0.24.2", optional = true }
 winit = { version = "0.30", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# webauthn-rs uses openssl for attestation cryptography; vendor it on Windows
+# because GitHub runners do not provide OpenSSL headers/libraries.
+openssl-sys = { version = "0.9", features = ["vendored"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }
 
