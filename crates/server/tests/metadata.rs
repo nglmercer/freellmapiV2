@@ -721,6 +721,63 @@ async fn case_collisions_are_reviewable_instead_of_last_row_wins() {
 }
 
 #[tokio::test]
+async fn case_distinct_reviewed_decisions_do_not_overwrite_each_other() {
+    let _app = common::setup().await;
+    let conn = db().lock().await;
+    conn.execute(
+        "INSERT INTO canonical_models(canonical_id,display_name) VALUES('case-one','case-one'),('case-two','case-two')",
+        [],
+    )
+    .unwrap();
+    let first: i64 = conn
+        .query_row(
+            "SELECT id FROM canonical_models WHERE canonical_id='case-one'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let second: i64 = conn
+        .query_row(
+            "SELECT id FROM canonical_models WHERE canonical_id='case-two'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    for (key, canonical) in [("Case-Model", first), ("case-model", second)] {
+        conn.execute(
+            "INSERT INTO metadata_match_decisions(source,source_model_id,decision,canonical_model_id,reason,updated_at) VALUES('case-source',?1,'matched',?2,'test','2026-01-01T00:00:00Z')",
+            rusqlite::params![key, canonical],
+        )
+        .unwrap();
+    }
+    let index = server::services::model_metadata::matching::MatchIndex::load(&conn).unwrap();
+    let upper = index.resolve_identity(
+        "case-source",
+        "Case-Model",
+        "Case-Model",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    let lower = index.resolve_identity(
+        "case-source",
+        "case-model",
+        "case-model",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    let third = index.resolve_identity(
+        "case-source",
+        "CASE-MODEL",
+        "CASE-MODEL",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    assert_eq!(upper.canonical, Some(first));
+    assert_eq!(lower.canonical, Some(second));
+    assert_eq!(third.status, "ambiguous");
+}
+
+#[tokio::test]
 async fn model_request_enters_match_queue_and_resolution_updates_effective_value() {
     let app = common::setup().await;
     {

@@ -15,7 +15,7 @@ pub struct MatchIndex {
     deployments: HashMap<ScopedModelKey, Vec<DeploymentIdentity>>,
     canonical: HashMap<String, HashSet<i64>>,
     aliases: HashMap<(String, String), HashSet<i64>>,
-    decisions: HashMap<(String, String), (String, Option<i64>)>,
+    decisions: HashMap<(String, String), HashMap<String, (String, Option<i64>)>>,
 }
 impl MatchIndex {
     pub fn load(conn: &Connection) -> rusqlite::Result<Self> {
@@ -75,7 +75,11 @@ impl MatchIndex {
             ))
         })? {
             let (s, k, decision, c) = row?;
-            index.decisions.insert((s, k.to_lowercase()), (decision, c));
+            index
+                .decisions
+                .entry((s, k.to_lowercase()))
+                .or_default()
+                .insert(k, (decision, c));
         }
         Ok(index)
     }
@@ -97,8 +101,20 @@ impl MatchIndex {
         scope: MetricScope,
     ) -> Match {
         let key = (source.to_owned(), source_model_id.to_lowercase());
-        let explicit_decision = self.decisions.get(&key);
-        if explicit_decision.is_none() && self.aliases.get(&key).is_some_and(|s| s.len() > 1) {
+        let decision_variants = self.decisions.get(&key);
+        let explicit_decision = decision_variants.and_then(|variants| {
+            variants.get(source_model_id).or_else(|| {
+                if variants.len() == 1 {
+                    variants.values().next()
+                } else {
+                    None
+                }
+            })
+        });
+        if explicit_decision.is_none()
+            && (decision_variants.is_some_and(|variants| variants.len() > 1)
+                || self.aliases.get(&key).is_some_and(|s| s.len() > 1))
+        {
             return Match {
                 canonical: None,
                 deployment: None,
