@@ -932,7 +932,7 @@ async fn rejected_model_request_survives_contributed_resync() {
 
     let row = server::services::model_metadata::submissions::build_observation(
         "model-requests",
-        "unknown-contributed-model",
+        "canonical:unknown-contributed-model",
         "unknown-contributed-model",
         None,
         None,
@@ -970,11 +970,31 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
     )
     .await;
     assert_eq!(unauthenticated.status, 401);
-    let response = common::request(
+    let inference_key = common::request(
         &app.app,
         "POST",
         "/api/metadata/observations",
         Some(&app.api_key),
+        Some(json!({"agentId":"research-agent","reason":"x","observations":[]})),
+    )
+    .await;
+    assert_eq!(inference_key.status, 403);
+    let owner = common::owner_credential();
+    let created_key = common::request(
+        &app.app,
+        "POST",
+        "/api/auth/api-key/create",
+        Some(&owner),
+        Some(json!({"name":"metadata-test","scopes":["metadata:write"]})),
+    )
+    .await;
+    assert_eq!(created_key.status, 200, "{}", created_key.text);
+    let scoped_key = created_key.body["key"].as_str().unwrap().to_string();
+    let response = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(&scoped_key),
         Some(json!({
             "agentId":"research-agent",
             "reason":"Machine-readable provider documentation review",
@@ -991,6 +1011,41 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
     .await;
     assert_eq!(response.status, 200, "{}", response.text);
     assert_eq!(response.body["matched"], 1);
+    let source = response.body["source"].as_str().unwrap().to_string();
+    assert!(source.starts_with("agent:research-agent@"));
+    assert_ne!(source, "agent:research-agent");
+    let second_key = common::request(
+        &app.app,
+        "POST",
+        "/api/auth/api-key/create",
+        Some(&owner),
+        Some(json!({"name":"metadata-other","scopes":["metadata:write"]})),
+    )
+    .await;
+    assert_eq!(second_key.status, 200);
+    let second_response = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(second_key.body["key"].as_str().unwrap()),
+        Some(json!({
+            "agentId":"research-agent",
+            "reason":"Independent credential",
+            "observations":[{
+                "sourceModelId":"google/gemini-2.5-pro",
+                "modelId":"gemini-2.5-pro",
+                "provider":"google",
+                "metric":"price.input",
+                "value":0
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(second_response.status, 200);
+    assert_ne!(
+        second_response.body["source"].as_str().unwrap(),
+        source.as_str()
+    );
     let sources_response = common::get(&app.app, "/api/metadata/sources").await;
     assert_eq!(sources_response.status, 200);
     assert!(sources_response
@@ -998,14 +1053,14 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["id"] == "agent:research-agent"
+        .any(|row| row["id"].as_str() == Some(source.as_str())
             && row["attribution"] == "User or agent contribution"));
 
     let conn = db().lock().await;
     let (confidence, verified, original): (f64, bool, String) = conn
         .query_row(
-            "SELECT confidence,verified,original_json FROM model_metadata_observations WHERE source='agent:research-agent'",
-            [],
+            "SELECT confidence,verified,original_json FROM model_metadata_observations WHERE source=?1",
+            rusqlite::params![source],
             |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap())),
         )
         .unwrap();
@@ -1015,16 +1070,16 @@ async fn agent_observations_are_low_confidence_unverified_and_audited() {
     assert!(original.contains("Machine-readable provider documentation review"));
     let source_enabled: bool = conn
         .query_row(
-            "SELECT enabled FROM metadata_sources WHERE id='agent:research-agent'",
-            [],
+            "SELECT enabled FROM metadata_sources WHERE id=?1",
+            rusqlite::params![source],
             |r| r.get(0),
         )
         .unwrap();
     assert!(source_enabled);
     let audit: String = conn
         .query_row(
-            "SELECT decision FROM metadata_match_audit WHERE source='agent:research-agent'",
-            [],
+            "SELECT decision FROM metadata_match_audit WHERE source=?1",
+            rusqlite::params![source],
             |r| r.get(0),
         )
         .unwrap();

@@ -320,6 +320,55 @@ pub async fn require_api_access(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Principal authorized to contribute external model metadata.
+#[derive(Clone, Debug)]
+pub struct MetadataWritePrincipal {
+    /// Stable Better Auth key id when authenticated with an API key; `None`
+    /// for the owner dashboard session.
+    pub key_id: Option<String>,
+}
+
+/// Requires either the owner dashboard session or an API key explicitly
+/// scoped for metadata writes. Inference-only keys must not be able to alter
+/// routing evidence.
+pub async fn require_metadata_write(mut request: Request, next: Next) -> Response {
+    let (method, uri, headers) = (
+        request.method().clone(),
+        request.uri().clone(),
+        request.headers().clone(),
+    );
+    if let Some(key) = bearer_token(&headers).or_else(|| header_value(&headers, "x-api-key")) {
+        return match state()
+            .api_keys
+            .authenticate(&key, Some("metadata:write"))
+            .await
+        {
+            Ok(key) => {
+                request.extensions_mut().insert(MetadataWritePrincipal {
+                    key_id: Some(key.key_id),
+                });
+                next.run(request).await
+            }
+            Err(AuthError::Forbidden(_)) => (
+                StatusCode::FORBIDDEN,
+                Json(json!({"error":{"message":"API key requires the metadata:write scope.","type":"authorization_error"}})),
+            )
+                .into_response(),
+            Err(_) => Rejection::InvalidCredential.into_response(),
+        };
+    }
+    if session_principal(method, uri, headers.clone())
+        .await
+        .is_some()
+    {
+        request
+            .extensions_mut()
+            .insert(MetadataWritePrincipal { key_id: None });
+        return next.run(request).await;
+    }
+    Rejection::MissingCredential.into_response()
+}
+
 /// Why an `/v1` request was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rejection {

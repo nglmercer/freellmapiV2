@@ -79,10 +79,12 @@ Every route below uses the existing `/api` admin bearer authentication, includin
 | `GET /api/metadata/matches` | `status` is unmatched/ambiguous/matched/rejected/canonicalOnly; paginated source identities. Canonical hints are unverified suggestions. |
 | `POST /api/metadata/matches/{id}/resolve` | `{canonicalModelId:number,reason:string}` or `{reject:true,reason:string}`. Required reason; rejected decisions survive resync. Recomputes cached evidence without HTTP. |
 | `POST /api/models/requests` | `{modelId,provider?,fields?,reason,submitter?}` creates low-confidence pending contributed evidence and a review decision; resolution uses the existing match endpoint. Convenience fields include `contextWindow`, `freeTier`, capability names and `pricing`. |
-| `POST /api/metadata/observations` | Agent-ingested typed observations. Accepts an owner dashboard session or API key. `{agentId,reason,observations:[...]}`; each agent receives an isolated low-authority `agent:<id>` source, confidence is capped, evidence is unverified, and actor/reason provenance is preserved. |
+| `POST /api/metadata/observations` | Agent-ingested typed observations. Accepts an owner dashboard session or an API key explicitly scoped `metadata:write`. `{agentId,reason,observations:[...]}`; each credential receives an isolated low-authority `agent:<id>@<credential>` source, confidence is capped, evidence is unverified, and actor/reason provenance is preserved. |
 | `GET /api/metadata/matches/{id}/audit` | Last 100 decisions, previous/new canonical IDs and reasons. |
 | `GET/PATCH /api/routing/policy` | Read/replace validated administrative routing constraints and weights. No tokens or credentials stored in this policy. |
 | `POST /api/routing/simulate` | Validated policy plus input/output token estimates; selected eligible model and per-candidate reasons, score, estimated deployment cost, source evidence. No inference calls. |
+
+Metadata-writing agents need a key created with `POST /api/auth/api-key/create` and JSON such as `{"name":"research-agent","scopes":["metadata:write"]}`; ordinary inference keys are refused with 403.
 
 After a successful source sync, enabled cross-source-comparable evidence is compared with the currently selected effective value. Boolean/text/JSON differences require exact equality; numeric differences can use `metadata.conflict_numeric_tolerance_percent` (default `0`) in `config.toml`. Discrepancies create audited `ambiguous` review decisions without suppressing evidence or selecting a winner.
 

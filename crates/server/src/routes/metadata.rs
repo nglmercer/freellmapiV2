@@ -7,7 +7,7 @@ use crate::{
 use axum::{
     extract::{Path, Query},
     routing::{get, patch, post},
-    Json,
+    Extension, Json,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -143,6 +143,7 @@ pub struct AgentObservationsBody {
 /// isolated into low-authority source identities; submissions are always
 /// unverified and participate only through the normal resolver/review rules.
 pub async fn submit_observations(
+    Extension(principal): Extension<crate::auth::MetadataWritePrincipal>,
     Json(body): Json<AgentObservationsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let agent_id = body.agent_id.trim();
@@ -160,7 +161,8 @@ pub async fn submit_observations(
         return Err(ApiError::new(400, "Submit 1..200 observations"));
     }
 
-    let source = format!("agent:{agent_id}");
+    let credential = principal.key_id.as_deref().unwrap_or("dashboard");
+    let source = format!("agent:{agent_id}@{credential}");
     let mut observations = Vec::with_capacity(body.observations.len());
     for input in &body.observations {
         if input.source_model_id.trim().is_empty()

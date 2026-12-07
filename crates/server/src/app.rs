@@ -67,14 +67,14 @@ pub fn create_app() -> axum::Router {
         .layer(middleware::from_fn(crate::auth::require_api_access));
 
     // Agent metadata ingestion accepts either a dashboard session or an API
-    // key. It remains inside the control body limit but is mounted before the
+    // key explicitly scoped for metadata writes. It remains inside the control body limit but is mounted before the
     // session-only admin nest so machine agents can authenticate directly.
     let agent_metadata = axum::Router::new()
         .route(
             "/api/metadata/observations",
             post(routes::metadata::submit_observations),
         )
-        .layer(middleware::from_fn(crate::auth::require_api_access));
+        .layer(middleware::from_fn(crate::auth::require_metadata_write));
 
     // Control-plane and dashboard routes keep the small 1 MB limit. The
     // OpenAI-compatible `/v1` routes get their own, configurable limit below
