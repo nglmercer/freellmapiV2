@@ -10,12 +10,14 @@ pub struct Match {
 }
 type ScopedModelKey = (String, String);
 type DeploymentIdentity = (i64, Option<i64>);
+type DecisionValue = (String, Option<i64>);
+type DecisionVariants = HashMap<String, DecisionValue>;
 #[derive(Default)]
 pub struct MatchIndex {
     deployments: HashMap<ScopedModelKey, Vec<DeploymentIdentity>>,
     canonical: HashMap<String, HashSet<i64>>,
     aliases: HashMap<(String, String), HashSet<i64>>,
-    decisions: HashMap<(String, String), HashMap<String, (String, Option<i64>)>>,
+    decisions: HashMap<(String, String), DecisionVariants>,
 }
 impl MatchIndex {
     pub fn load(conn: &Connection) -> rusqlite::Result<Self> {
