@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.7 AS download
+FROM --platform=linux/amd64 registry.access.redhat.com/ubi9/ubi-minimal:9.7 AS download
 
 ARG VERSION=v0.1.0-rc.2
 ARG ARCHIVE=freellmapi-linux-x86_64.tar.gz
@@ -16,7 +16,7 @@ RUN curl -fSL --retry 5 --retry-delay 5 --retry-all-errors -o "$ARCHIVE" "$BASE_
     && mkdir -p /opt/freellmapi \
     && tar -xzf "$ARCHIVE" -C /opt/freellmapi
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.7
+FROM --platform=linux/amd64 registry.access.redhat.com/ubi9/ubi-minimal:9.7
 
 RUN microdnf install -y openssl-libs \
     && microdnf clean all \
