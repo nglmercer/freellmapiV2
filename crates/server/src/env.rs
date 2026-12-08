@@ -32,11 +32,15 @@ fn ancestors(path: &Path) -> impl Iterator<Item = &Path> {
     path.ancestors()
 }
 
+fn is_release_root(dir: &Path) -> bool {
+    // Release archives contain the dashboard beside the server binary but
+    // intentionally omit the Rust workspace files.
+    dir.join("client/dist/index.html").is_file()
+}
+
 fn is_project_root(dir: &Path) -> bool {
     (dir.join("client").is_dir() && dir.join("server/data").is_dir())
-        // Release archives contain the dashboard beside the server binary but
-        // intentionally omit the Rust workspace files.
-        || dir.join("client/dist/index.html").is_file()
+        || is_release_root(dir)
         || dir.join("Cargo.toml").exists()
             && std::fs::read_to_string(dir.join("Cargo.toml"))
                 .map(|s| s.contains("[workspace]"))
@@ -44,12 +48,18 @@ fn is_project_root(dir: &Path) -> bool {
 }
 
 fn find_project_root(cwd: &Path, executable_dir: Option<&Path>) -> PathBuf {
-    let mut candidates: Vec<&Path> = executable_dir
-        .map(|dir| ancestors(dir).collect())
-        .unwrap_or_default();
-    for dir in ancestors(cwd) {
-        if !candidates.contains(&dir) {
-            candidates.push(dir);
+    if let Some(executable_dir) = executable_dir {
+        if let Some(dir) = ancestors(executable_dir).find(|dir| is_release_root(dir)) {
+            return dir.to_path_buf();
+        }
+    }
+
+    let mut candidates: Vec<&Path> = ancestors(cwd).collect();
+    if let Some(executable_dir) = executable_dir {
+        for dir in ancestors(executable_dir) {
+            if !candidates.contains(&dir) {
+                candidates.push(dir);
+            }
         }
     }
     candidates
@@ -106,6 +116,26 @@ mod tests {
         std::fs::write(unrelated.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
 
         assert_eq!(find_project_root(&unrelated, Some(&release)), release);
+
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn source_workspace_cwd_wins_over_an_external_cargo_target() {
+        let unique = format!("freellmapi-env-test-target-{}", std::process::id());
+        let base = std::env::temp_dir().join(unique);
+        let source = base.join("source");
+        let target_bin = base.join("cargo-target/target/debug");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&target_bin).unwrap();
+        std::fs::write(source.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+        std::fs::write(
+            base.join("cargo-target/Cargo.toml"),
+            "[workspace]\nmembers = []\n",
+        )
+        .unwrap();
+
+        assert_eq!(find_project_root(&source, Some(&target_bin)), source);
 
         let _ = std::fs::remove_dir_all(base);
     }
