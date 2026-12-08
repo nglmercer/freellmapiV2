@@ -225,7 +225,8 @@ jobs:
             done
           else
             prerelease=()
-            if [[ "$tag" == *-* ]]; then
+            version="${tag#v}"
+            if [[ "${version%%+*}" == *-* ]]; then
               prerelease=(--prerelease)
             fi
             gh release create "$tag" "${files[@]}" --title "FreeLLMAPI $tag" --generate-notes "${prerelease[@]}"
