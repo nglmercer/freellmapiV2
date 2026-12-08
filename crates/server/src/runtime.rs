@@ -251,10 +251,7 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
             tokio::select! {
                 changed = shutdown.changed() => {
                     if shutdown_changed(changed, &shutdown) {
-                        if !initial.is_finished() {
-                            initial.abort();
-                            let _ = (&mut initial).await;
-                        }
+                        stop_initial(&mut initial).await;
                         break;
                     }
                 }
@@ -269,28 +266,63 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
                     }
                 }
                 _ = video_ticker.tick() => {
-                    crate::services::video_jobs::sweep().await;
+                    if cancelled_during(&mut shutdown, crate::services::video_jobs::sweep()).await {
+                        stop_initial(&mut initial).await;
+                        break;
+                    }
                 }
                 _ = metadata_ticker.tick() => {
-                    crate::services::model_metadata::refresh::refresh(false).await;
+                    let refresh = crate::services::model_metadata::refresh::refresh(false);
+                    if cancelled_during(&mut shutdown, refresh).await {
+                        stop_initial(&mut initial).await;
+                        break;
+                    }
                 }
                 _ = health_ticker.tick() => {
-                    crate::services::health::check_all_keys().await;
+                    if cancelled_during(&mut shutdown, crate::services::health::check_all_keys()).await {
+                        stop_initial(&mut initial).await;
+                        break;
+                    }
                 }
                 _ = model_ticker.tick() => {
-                    match crate::services::model_sync::sync_models().await {
-                        Ok(result) => tracing::info!(
-                            "[ModelSync] Sync done: {} added, {} updated, {} disabled",
-                            result.added,
-                            result.updated,
-                            result.disabled
-                        ),
-                        Err(error) => tracing::error!("[ModelSync] Scheduled sync failed: {error}"),
+                    let sync = log_model_sync_result();
+                    if cancelled_during(&mut shutdown, sync).await {
+                        stop_initial(&mut initial).await;
+                        break;
                     }
                 }
             }
         }
     })
+}
+
+async fn log_model_sync_result() {
+    match crate::services::model_sync::sync_models().await {
+        Ok(result) => tracing::info!(
+            "[ModelSync] Sync done: {} added, {} updated, {} disabled",
+            result.added,
+            result.updated,
+            result.disabled
+        ),
+        Err(error) => tracing::error!("[ModelSync] Scheduled sync failed: {error}"),
+    }
+}
+
+async fn cancelled_during<F>(shutdown: &mut watch::Receiver<bool>, operation: F) -> bool
+where
+    F: std::future::Future,
+{
+    tokio::select! {
+        changed = shutdown.changed() => shutdown_changed(changed, shutdown),
+        _ = operation => false,
+    }
+}
+
+async fn stop_initial(initial: &mut JoinHandle<()>) {
+    if !initial.is_finished() {
+        initial.abort();
+        let _ = (&mut *initial).await;
+    }
 }
 
 fn shutdown_changed(
@@ -345,5 +377,29 @@ async fn process_signal() {
 async fn process_signal() {
     if let Err(error) = tokio::signal::ctrl_c().await {
         tracing::error!("failed to listen for Ctrl-C: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn maintenance_operation_is_cancelled_promptly_by_shutdown() {
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let cancelled = tokio::spawn(async move {
+            cancelled_during(
+                &mut shutdown_rx,
+                tokio::time::sleep(std::time::Duration::from_secs(60)),
+            )
+            .await
+        });
+
+        shutdown_tx.send(true).unwrap();
+        let cancelled = tokio::time::timeout(std::time::Duration::from_millis(100), cancelled)
+            .await
+            .expect("maintenance cancellation is prompt")
+            .unwrap();
+        assert!(cancelled);
     }
 }
