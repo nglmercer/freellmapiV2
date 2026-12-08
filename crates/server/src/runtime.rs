@@ -25,6 +25,7 @@ pub enum ServerError {
     Database(rusqlite::Error),
     Auth(String),
     Io(std::io::Error),
+    StatePersistence(String),
     Join(tokio::task::JoinError),
 }
 
@@ -36,6 +37,12 @@ impl std::fmt::Display for ServerError {
             Self::Database(error) => write!(f, "database initialization failed: {error}"),
             Self::Auth(error) => write!(f, "authentication initialization failed: {error}"),
             Self::Io(error) => write!(f, "server I/O failed: {error}"),
+            Self::StatePersistence(error) => {
+                write!(
+                    f,
+                    "failed to persist runtime state during shutdown: {error}"
+                )
+            }
             Self::Join(error) => write!(f, "server task failed to join: {error}"),
         }
     }
@@ -158,9 +165,6 @@ impl ServerBuilder {
                 .await
                 .map_err(ServerError::from);
             let _ = background_stop_tx.send(true);
-            if let Err(error) = crate::services::state_persistence::save_runtime_state() {
-                tracing::error!("[StatePersistence] Shutdown save failed: {error}");
-            }
             result
         });
 
@@ -205,11 +209,18 @@ impl ServerHandle {
     /// Waits until shutdown is requested through the process signal or
     /// `/api/shutdown`, then joins HTTP and scoped background work.
     pub async fn wait(self) -> Result<(), ServerError> {
-        let result = self.task.await.map_err(ServerError::Join);
+        let serve_result = self.task.await.map_err(ServerError::Join);
         if let Some(background_task) = self.background_task {
             background_task.await.map_err(ServerError::Join)?;
         }
-        result?
+        let serve_result = serve_result?;
+        let save_result = crate::services::state_persistence::save_runtime_state()
+            .map_err(ServerError::StatePersistence);
+        match (serve_result, save_result) {
+            (Err(error), _) => Err(error),
+            (Ok(()), Err(error)) => Err(error),
+            (Ok(()), Ok(())) => Ok(()),
+        }
     }
 }
 

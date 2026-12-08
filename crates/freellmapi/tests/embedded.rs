@@ -79,6 +79,23 @@ async fn embedded_server_serves_http_and_shuts_down() {
         .start()
         .await
         .expect("embedded server restarts after endpoint shutdown");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut readonly = std::fs::metadata(&data_dir).unwrap().permissions();
+        readonly.set_mode(0o555);
+        std::fs::set_permissions(&data_dir, readonly).unwrap();
+        let shutdown_result = restarted.shutdown().await;
+        assert!(matches!(
+            shutdown_result,
+            Err(ServerError::StatePersistence(_))
+        ));
+        let mut writable = std::fs::metadata(&data_dir).unwrap().permissions();
+        writable.set_mode(0o755);
+        std::fs::set_permissions(&data_dir, writable).unwrap();
+    }
+
+    #[cfg(not(unix))]
     restarted
         .shutdown()
         .await
