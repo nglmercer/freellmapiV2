@@ -17,3 +17,4 @@ update-hermes.sh
 /server/.cache/
 .commandcode/
 /target
+demo-artifacts/

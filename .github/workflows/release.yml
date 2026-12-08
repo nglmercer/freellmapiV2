@@ -1,0 +1,246 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-linux:
+    name: Package Linux x86_64
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies and build dashboard
+        run: |
+          npm ci
+          npm run build:client
+
+      - name: Install tray native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxdo-dev libxkbcommon-x11-0
+          sudo apt-get install -y libappindicator3-dev || sudo apt-get install -y libayatana-appindicator3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Build release binaries
+        run: |
+          cargo build --release -p server --bin server --bin freellmapi-cli
+          cargo build --release -p server --bin freellmapi-tray --features desktop-tray
+
+      - name: Package Linux archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/freellmapi-linux-x86_64"
+          rm -rf "$stage"
+          mkdir -p "$stage/client"
+          cp target/release/server "$stage/freellmapi"
+          cp target/release/freellmapi-cli "$stage/freellmapi-cli"
+          cp target/release/freellmapi-tray "$stage/freellmapi-tray"
+          cp -R client/dist "$stage/client/dist"
+          cp config.example.toml README.md LICENSE "$stage/"
+          printf '%s\n'             '# FreeLLMAPI portable server'             ''             'Run `./freellmapi` from this directory and open http://127.0.0.1:3001.'             'The dashboard, server configuration, and SQLite database live beside the binary.'             '`freellmapi-cli` is a small OpenAI-compatible client.'             '`freellmapi-tray` is the optional desktop tray launcher.'             'Install the OpenSSL 3 runtime libraries if your distribution does not include them.'             > "$stage/README-release.md"
+          mkdir -p dist
+          archive="$(realpath dist)/freellmapi-linux-x86_64.tar.gz"
+          tar -C "$stage" -czf "$archive" .
+          (
+            cd dist
+            sha256sum freellmapi-linux-x86_64.tar.gz > freellmapi-linux-x86_64.tar.gz.sha256
+          )
+
+      - name: Smoke test packaged server
+        shell: bash
+        run: |
+          set -euo pipefail
+          extract="$RUNNER_TEMP/freellmapi-linux-extract"
+          rm -rf "$extract"
+          mkdir -p "$extract"
+          tar -xzf dist/freellmapi-linux-x86_64.tar.gz -C "$extract"
+          stage="$(realpath "$extract")"
+          work="$(mktemp -d)"
+          printf '%s\n'             '[server]'             'port = 38131'             'bind_address = "127.0.0.1"'             ''             '[database]'             "path = \"$work/freeapi.db\""             > "$work/config.toml"
+          (
+            cd "$work"
+            export FREELLMAPI_CONFIG="$work/config.toml"
+            exec "$stage/freellmapi"
+          ) >"$work/server.log" 2>&1 &
+          pid=$!
+          ok=0
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:38131/api/ping >/dev/null 2>&1               && curl -fsS http://127.0.0.1:38131/ 2>/dev/null | grep -q '<div id="root"'; then
+              ok=1
+              break
+            fi
+            sleep 0.5
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [[ "$ok" != 1 ]]; then
+            cat "$work/server.log"
+            exit 1
+          fi
+          (
+            cd dist
+            sha256sum -c freellmapi-linux-x86_64.tar.gz.sha256
+          )
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: freellmapi-linux-x86_64
+          path: |
+            dist/freellmapi-linux-x86_64.tar.gz
+            dist/freellmapi-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+  package-windows:
+    name: Package Windows x86_64
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies and build dashboard
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build:client
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Build release binaries
+        run: |
+          cargo build --release -p server --bin server --bin freellmapi-cli
+          cargo build --release -p server --bin freellmapi-tray --features desktop-tray
+
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "freellmapi-windows-x86_64"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Force "$stage/client" | Out-Null
+          Copy-Item target/release/server.exe "$stage/freellmapi.exe"
+          Copy-Item target/release/freellmapi-cli.exe "$stage/freellmapi-cli.exe"
+          Copy-Item target/release/freellmapi-tray.exe "$stage/freellmapi-tray.exe"
+          Copy-Item client/dist "$stage/client/dist" -Recurse
+          Copy-Item config.example.toml, README.md, LICENSE $stage
+          @(
+            '# FreeLLMAPI portable server',
+            '',
+            'Run `freellmapi.exe` from this directory and open http://127.0.0.1:3001.',
+            'The dashboard, server configuration, and SQLite database live beside the binary.',
+            '`freellmapi-cli.exe` is a small OpenAI-compatible client.',
+            '`freellmapi-tray.exe` is the optional desktop tray launcher.'
+          ) | Set-Content "$stage/README-release.md"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/freellmapi-windows-x86_64.zip" -Force
+          $archive = "dist/freellmapi-windows-x86_64.zip"
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          "$hash  freellmapi-windows-x86_64.zip" | Set-Content "dist/freellmapi-windows-x86_64.zip.sha256" -Encoding ascii
+          Remove-Item $stage -Recurse -Force
+
+      - name: Smoke test packaged server
+        shell: pwsh
+        run: |
+          $extract = Join-Path $env:RUNNER_TEMP "freellmapi-windows-extract"
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
+          Expand-Archive -Path "dist/freellmapi-windows-x86_64.zip" -DestinationPath $extract -Force
+          $stage = (Resolve-Path $extract).Path
+          $work = Join-Path $env:RUNNER_TEMP "freellmapi-smoke"
+          if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+          New-Item -ItemType Directory -Force $work | Out-Null
+          $db = (Join-Path $work "freeapi.db") -replace '\\','/'
+          @(
+            '[server]',
+            'port = 38132',
+            'bind_address = "127.0.0.1"',
+            '',
+            '[database]',
+            ('path = "' + $db + '"')
+          ) | Set-Content (Join-Path $work "config.toml")
+          $env:FREELLMAPI_CONFIG = (Join-Path $work "config.toml")
+          $out = Join-Path $work "server.out.log"
+          $err = Join-Path $work "server.err.log"
+          $process = Start-Process -FilePath (Join-Path $stage "freellmapi.exe") -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/api/ping" -TimeoutSec 2 | Out-Null
+              $dashboard = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/" -TimeoutSec 2
+              if ($dashboard.Content -match '<div id="root"') {
+                $ok = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          if (!$ok) {
+            if (Test-Path $out) { Get-Content $out }
+            if (Test-Path $err) { Get-Content $err }
+            throw "Packaged Windows server did not answer /api/ping and serve the dashboard"
+          }
+          $expected = (Get-Content "dist/freellmapi-windows-x86_64.zip.sha256").Split(' ')[0].ToLower()
+          $actual = (Get-FileHash "dist/freellmapi-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($expected -ne $actual) { throw "Windows release checksum does not match" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: freellmapi-windows-x86_64
+          path: |
+            dist/freellmapi-windows-x86_64.zip
+            dist/freellmapi-windows-x86_64.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-26.04
+    needs: [package-linux, package-windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist-release
+
+      - name: Create or update release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          mapfile -t files < <(find dist-release -type f \( -name 'freellmapi-*.tar.gz' -o -name 'freellmapi-*.zip' -o -name 'freellmapi-*.sha256' \) | sort)
+          test "${#files[@]}" -gt 0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            for file in "${files[@]}"; do
+              gh release upload "$tag" "$file" --clobber
+            done
+          else
+            prerelease=()
+            version="${tag#v}"
+            if [[ "${version%%+*}" == *-* ]]; then
+              prerelease=(--prerelease)
+            fi
+            gh release create "$tag" "${files[@]}" --title "FreeLLMAPI $tag" --generate-notes "${prerelease[@]}"
+          fi
