@@ -29,6 +29,10 @@ fn parse_features(m: &serde_json::Value) -> Vec<String> {
     }
     if inputs.iter().any(|s| s == "audio") {
         features.push("audio".into());
+        features.push("audio_input".into());
+    }
+    if inputs.iter().any(|s| s == "video") {
+        features.push("video_input".into());
     }
     if m.get("supported_parameters")
         .and_then(|v| v.as_array())
@@ -145,7 +149,7 @@ mod tests {
                 "id":"kilo-auto/free",
                 "name":"Auto Free",
                 "description":"free router",
-                "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "architecture":{"input_modalities":["text","audio","video"],"output_modalities":["text"]},
                 "supported_parameters":["tools"],
                 "pricing":{"prompt":"0","completion":"0"},
                 "context_length":256000,
@@ -167,6 +171,12 @@ mod tests {
         assert_eq!(parsed[0].free_tier, Some(true));
         assert_eq!(parsed[0].context_window, 256000);
         assert!(parsed[0].supported_features.contains(&"tools".to_string()));
+        assert!(parsed[0]
+            .supported_features
+            .contains(&"audio_input".to_string()));
+        assert!(parsed[0]
+            .supported_features
+            .contains(&"video_input".to_string()));
         assert_eq!(
             parsed[1].pricing,
             Some(crate::types::Pricing {
