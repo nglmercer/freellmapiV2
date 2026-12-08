@@ -1,0 +1,11 @@
+[server]
+port = 3001
+bind_address = "0.0.0.0"
+static_dir = "/app/client/dist"
+
+[database]
+path = "/app/data/freeapi.db"
+
+[logging]
+enabled = true
+level = "info"

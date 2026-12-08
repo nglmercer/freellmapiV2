@@ -1,0 +1,95 @@
+name: Container image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to package (for example v0.1.0-rc.2)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Publish GHCR image
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve release version
+        shell: bash
+        env:
+          EVENT_VERSION: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="$EVENT_VERSION"
+          if [ -z "$version" ]; then
+            version="$INPUT_VERSION"
+          fi
+          if [ -z "$version" ]; then
+            echo "A release version is required" >&2
+            exit 1
+          fi
+          image_tag="$(printf '%s' "$version" | sed -e 's/+/_/g' -e 's/[^A-Za-z0-9_.-]/-/g')"
+          # Digest normalized tags so distinct release versions cannot overwrite each other.
+          if [ "$image_tag" != "$version" ]; then
+            digest="$(printf '%s' "$version" | sha256sum | cut -c1-12)"
+            image_tag="${image_tag:0:114}-h${digest}"
+          fi
+          if [[ ! "$image_tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "Release version $version cannot be represented as a Docker tag" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_ENV"
+          echo "image_tag=$image_tag" >> "$GITHUB_ENV"
+
+      - name: Build image
+        run: |
+          image="ghcr.io/${{ github.repository_owner }}/freellmapi"
+          docker build \
+            --build-arg "VERSION=$version" \
+            -t "$image:$image_tag" \
+            .
+          echo "image=$image" >> "$GITHUB_ENV"
+
+      - name: Smoke test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker run -d -p 127.0.0.1:3310:3001 "$image:$image_tag")"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3310/api/ping >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container" >&2 || true
+          echo "Container did not answer /api/ping" >&2
+          exit 1
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker push "$image:$image_tag"
+          if [[ "${version%%+*}" != *-* ]]; then
+            docker tag "$image:$image_tag" "$image:latest"
+            docker push "$image:latest"
+          fi
