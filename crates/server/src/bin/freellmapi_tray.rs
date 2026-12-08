@@ -677,6 +677,7 @@ fn server_binary(executable: &Path) -> Result<PathBuf, Box<dyn Error>> {
 
     let mut candidates = Vec::new();
     if let Some(parent) = executable.parent() {
+        candidates.push(parent.join(packaged_server_executable_name()));
         candidates.push(parent.join(server_executable_name()));
     }
     let root = server::env::project_root();
@@ -688,6 +689,14 @@ fn server_binary(executable: &Path) -> Result<PathBuf, Box<dyn Error>> {
         .ok_or_else(|| {
             "Unable to find the server binary; build it beside the tray binary or set FREELLMAPI_SERVER_BIN".into()
         })
+}
+
+fn packaged_server_executable_name() -> &'static str {
+    if cfg!(windows) {
+        "freellmapi.exe"
+    } else {
+        "freellmapi"
+    }
 }
 
 fn server_executable_name() -> &'static str {
@@ -811,6 +820,29 @@ mod tests {
         server.stop();
 
         assert!(server.stopped);
+    }
+
+    #[test]
+    fn packaged_server_binary_is_preferred_beside_the_tray() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "freellmapi-tray-test-{}-{suffix}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let packaged = dir.join(packaged_server_executable_name());
+        std::fs::write(&packaged, []).unwrap();
+        let tray = dir.join(if cfg!(windows) {
+            "freellmapi-tray.exe"
+        } else {
+            "freellmapi-tray"
+        });
+
+        assert_eq!(server_binary(&tray).unwrap(), packaged);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(target_os = "linux")]
