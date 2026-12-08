@@ -1,13 +1,32 @@
 import { useNavigate } from 'react-router-dom'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from '@/hooks/useTranslations'
+import { apiFetch } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import type { AddedKey } from './setup-model'
 
 export function CompleteStep({ addedKeys }: { addedKeys: AddedKey[] }) {
   const { t } = useTranslations()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const completeSetup = useMutation({
+    mutationFn: () => apiFetch('/api/settings/setup-complete', { method: 'POST' }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['setup-status'] })
+    },
+  })
   const count = addedKeys.length
   const providerPlural = count === 1 ? '' : 's'
+
+  const leaveSetup = async (target: string) => {
+    try {
+      await completeSetup.mutateAsync()
+      navigate(target)
+    } catch {
+      // The mutation error is rendered below; staying in setup is safer than
+      // navigating into a guard that would immediately redirect back.
+    }
+  }
 
   return (
     <div className="max-w-lg text-center">
@@ -48,11 +67,15 @@ export function CompleteStep({ addedKeys }: { addedKeys: AddedKey[] }) {
         </div>
       </div>
 
+      {completeSetup.isError && (
+        <p className="text-sm text-destructive mb-4">{completeSetup.error.message}</p>
+      )}
+
       <div className="flex gap-3">
-        <Button variant="outline" onClick={() => navigate('/keys')} className="flex-1">
+        <Button variant="outline" onClick={() => void leaveSetup('/keys')} className="flex-1" disabled={completeSetup.isPending}>
           {t('setup.complete.goToKeys')}
         </Button>
-        <Button onClick={() => navigate('/playground')} className="flex-1">
+        <Button onClick={() => void leaveSetup('/playground')} className="flex-1" disabled={completeSetup.isPending}>
           {t('setup.complete.openPlayground')}
         </Button>
       </div>

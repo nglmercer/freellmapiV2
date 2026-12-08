@@ -34,6 +34,29 @@ async fn dashboard_api_accepts_session() {
 }
 
 #[tokio::test]
+async fn completing_setup_without_provider_keys_unlocks_the_dashboard() {
+    let app = common::setup().await;
+    let before = common::get(&app.app, "/api/settings/setup-status").await;
+    common::expect_status(&before, StatusCode::OK);
+    assert_eq!(before.body["isSetup"], false);
+
+    let complete = common::request(
+        &app.app,
+        "POST",
+        "/api/settings/setup-complete",
+        Some(&common::owner_credential()),
+        None,
+    )
+    .await;
+    common::expect_status(&complete, StatusCode::OK);
+
+    let after = common::get(&app.app, "/api/settings/setup-status").await;
+    common::expect_status(&after, StatusCode::OK);
+    assert_eq!(after.body["isSetup"], true);
+    assert_eq!(after.body["keyCount"], 0);
+}
+
+#[tokio::test]
 async fn account_status_is_public_and_reports_the_owner() {
     let app = common::setup().await;
     let res = common::request(&app.app, "GET", "/api/account-status", None, None).await;
