@@ -43,7 +43,34 @@ async fn embedded_server_serves_http_and_shuts_down() {
     let body: serde_json::Value = response.json().await.unwrap();
     assert_eq!(body["status"], "ok");
 
-    server.shutdown().await.expect("server shuts down cleanly");
+    std::env::set_var("FREELLMAPI_SHUTDOWN_TOKEN", "embedded-test-token");
+    let shutdown_response = reqwest::Client::new()
+        .post(format!("{}/api/shutdown", server.url()))
+        .bearer_auth("embedded-test-token")
+        .send()
+        .await
+        .expect("shutdown request succeeds");
+    assert_eq!(shutdown_response.status(), 202);
+    server
+        .wait()
+        .await
+        .expect("endpoint shutdown completes cleanly");
+
+    let mut restart_config = Config::default();
+    restart_config.server.port = 0;
+    restart_config.database.path = Some(data_dir.join("embedded.db"));
+    restart_config.logging.enabled = false;
+    let restarted = ServerBuilder::new(restart_config)
+        .with_logging(false)
+        .with_process_signals(false)
+        .with_background_tasks(false)
+        .start()
+        .await
+        .expect("embedded server restarts after endpoint shutdown");
+    restarted
+        .shutdown()
+        .await
+        .expect("final server shuts down cleanly");
 }
 
 fn chrono_timestamp() -> u128 {
