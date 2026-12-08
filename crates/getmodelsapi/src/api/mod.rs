@@ -194,9 +194,13 @@ async fn fetch_models(provider: &str, params: &FetchParams<'_>) -> Vec<Model> {
         }
     }
 
-    // Cache: memory + disk
-    set_mem_cache(&key, models.clone());
-    cache_set(&key, &models, ONE_HOUR);
+    // Empty responses usually mean a transient provider/catalog failure. Do
+    // not cache them as authoritative empty catalogs; otherwise a brief outage
+    // would hide previously discovered models until the cache expired.
+    if !models.is_empty() {
+        set_mem_cache(&key, models.clone());
+        cache_set(&key, &models, ONE_HOUR);
+    }
 
     models
 }
@@ -226,8 +230,8 @@ pub async fn get_models(options: GetModelsOptions) -> Vec<Model> {
 }
 
 /// Model discovery with per-provider completion status. A provider omitted
-/// from `completed_providers` timed out and is not evidence that its catalog
-/// is empty.
+/// from `completed_providers` timed out or returned no rows, so it is not
+/// evidence that its previously discovered catalog is empty.
 pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutcome {
     let provider = options.provider;
     let gateway = options.gateway;
@@ -313,6 +317,10 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
             tracing::warn!(provider = %provider.name, "provider model fetch timed out");
             continue;
         };
+        if models.is_empty() {
+            tracing::warn!(provider = %provider.name, "provider model fetch returned no rows");
+            continue;
+        }
         completed_providers.push(provider.name.clone());
         for m in models {
             if seen_ids.contains(&m.id) {
@@ -384,6 +392,10 @@ pub async fn get_deployment_models_with_status(options: GetModelsOptions) -> Get
             tracing::warn!(provider = %provider.name, "provider model fetch timed out");
             continue;
         };
+        if models.is_empty() {
+            tracing::warn!(provider = %provider.name, "provider model fetch returned no rows");
+            continue;
+        }
         completed_providers.push(provider.name.clone());
         all_models.extend(models);
     }
