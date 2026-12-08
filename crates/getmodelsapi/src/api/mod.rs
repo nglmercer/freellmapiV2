@@ -15,7 +15,7 @@ use crate::scraper::scrape_all_providers;
 use crate::types::{
     FetchParams, GetModelsOptions, GetModelsOutcome, Model, ProviderConfig, ProviderType,
 };
-use crate::utils::cache::{cache_get, cache_set, ONE_HOUR};
+use crate::utils::cache::{cache_get, cache_set, get_cache_path, ONE_HOUR};
 use futures::future::join_all;
 use providers::fetch_by_provider;
 use std::collections::HashSet;
@@ -48,7 +48,7 @@ fn get_mem_cached(key: &str) -> Option<Vec<Model>> {
     let mut cache = mem_cache().lock().unwrap();
     let entry = cache.get(key)?;
     let now = now_ms();
-    if now - entry.1 > FIVE_MINUTES {
+    if now - entry.1 > FIVE_MINUTES || entry.0.is_empty() {
         cache.remove(key);
         return None;
     }
@@ -150,8 +150,12 @@ async fn fetch_models(provider: &str, params: &FetchParams<'_>) -> Vec<Model> {
 
     // 2. Try disk cache
     if let Some(disk_result) = cache_get::<Vec<Model>>(&key) {
-        set_mem_cache(&key, disk_result.clone());
-        return disk_result;
+        if disk_result.is_empty() {
+            let _ = std::fs::remove_file(get_cache_path(&key));
+        } else {
+            set_mem_cache(&key, disk_result.clone());
+            return disk_result;
+        }
     }
 
     // 3. Fetch from provider
