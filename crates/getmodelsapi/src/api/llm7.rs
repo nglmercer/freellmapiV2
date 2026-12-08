@@ -27,6 +27,10 @@ fn parse_features(m: &serde_json::Value, id: &str) -> Vec<String> {
     }
     if inputs.contains(&"audio") {
         features.push("audio".into());
+        features.push("audio_input".into());
+    }
+    if inputs.contains(&"video") {
+        features.push("video_input".into());
     }
     if outputs.contains(&"image") {
         features.push("image".into());

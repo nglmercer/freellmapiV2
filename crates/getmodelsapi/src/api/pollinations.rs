@@ -14,6 +14,10 @@ fn features(input: &[&str], output: &[&str]) -> Vec<String> {
     }
     if input.contains(&"audio") {
         out.push("audio".into());
+        out.push("audio_input".into());
+    }
+    if input.contains(&"video") {
+        out.push("video_input".into());
     }
     if output.contains(&"image") {
         out.push("image".into());
