@@ -26,10 +26,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run tests
-        run: cargo test --workspace --exclude freellmapi-tray
+        run: cargo test --workspace
 
       - name: Clippy
-        run: cargo clippy --workspace --exclude freellmapi-tray --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build server (release)
         run: cargo build --release -p server
@@ -63,11 +63,11 @@ jobs:
           shared-key: rust-tray-${{ matrix.os }}
 
       - name: Build desktop tray
-        run: cargo build -p freellmapi-tray --bin freellmapi-tray
+        run: cargo build -p freellmapi-tray --bin freellmapi-tray --features desktop-tray
 
       - name: Clippy desktop tray
         if: runner.os == 'Linux'
-        run: cargo clippy -p freellmapi-tray --bin freellmapi-tray -- -D warnings
+        run: cargo clippy -p freellmapi-tray --bin freellmapi-tray --features desktop-tray -- -D warnings
 
       - name: Linux tray runtime smoke test
         if: runner.os == 'Linux'

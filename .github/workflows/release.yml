@@ -41,7 +41,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release -p server --bin server --bin freellmapi-cli
-          cargo build --release -p freellmapi-tray
+          cargo build --release -p freellmapi-tray --features desktop-tray
 
       - name: Package Linux archive
         shell: bash
@@ -134,7 +134,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release -p server --bin server --bin freellmapi-cli
-          cargo build --release -p freellmapi-tray
+          cargo build --release -p freellmapi-tray --features desktop-tray
 
       - name: Package Windows archive
         shell: pwsh
