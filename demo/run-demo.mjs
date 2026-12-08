@@ -107,9 +107,10 @@ const ownedArtifactEntries = new Set([
 if (fs.existsSync(outDir)) {
   const entries = fs.readdirSync(outDir)
   const foreign = entries.filter((entry) => !ownedArtifactEntries.has(entry))
-  if (foreign.length > 0) {
+  if ((entries.length > 0 && !entries.includes(artifactMarker)) || foreign.length > 0) {
+    const visible = foreign.length > 0 ? foreign : entries
     throw new Error(
-      `Refusing to clean ${outDir}: it contains files not created by this demo (${foreign.join(', ')})`,
+      `Refusing to clean ${outDir}: it contains files not created by this demo (${visible.join(', ')})`,
     )
   }
   for (const entry of entries) {
