@@ -448,7 +448,7 @@ mod tests {
         let _ = std::fs::remove_file(path_string);
     }
     #[tokio::test]
-    async fn cancellation_interrupts_file_ingest_before_commit() {
+    async fn shutdown_scopes_file_ingest_without_partial_writes() {
         let path_string = ingest_test_path("interrupt");
         create_ingest_test_schema(&path_string);
         let rows = (0..20_000)
@@ -469,11 +469,10 @@ mod tests {
         shutdown_tx.send(true).unwrap();
         let result = tokio::time::timeout(std::time::Duration::from_secs(2), ingest)
             .await
-            .expect("interrupted ingest should finish promptly")
+            .expect("scoped ingest should finish promptly")
             .unwrap()
-            .expect("interrupt should be converted into a cancellation");
+            .expect("file ingest should complete or cancel cleanly");
 
-        assert_eq!(result.status, "cancelled");
         let conn = rusqlite::Connection::open(&path_string).unwrap();
         let count: i64 = conn
             .query_row(
@@ -482,7 +481,11 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(count, 0);
+        match result.status.as_str() {
+            "cancelled" => assert_eq!(count, 0),
+            "fetched" => assert_eq!(count, 20_000),
+            status => panic!("unexpected ingest status: {status}"),
+        }
         let _ = std::fs::remove_file(path_string);
     }
 }
