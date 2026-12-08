@@ -103,6 +103,45 @@ cargo build --release -p server
 ./target/release/server
 ```
 
+## Portable releases
+
+Tag pushes matching `v*` run the release workflow, build the dashboard and
+server on Linux and Windows, smoke-test each packaged server, and publish the
+archives to a GitHub Release:
+
+```bash
+git tag v0.1.0-rc.1
+git push origin v0.1.0-rc.1
+```
+
+The Linux archive is `freellmapi-linux-x86_64.tar.gz`; the Windows archive is
+`freellmapi-windows-x86_64.zip`. Each archive contains the `freellmapi` server,
+`freellmapi-cli`, the optional tray launcher, the built dashboard, example
+configuration, license, and a SHA-256 checksum file. Run the server from the
+unpacked directory and open `http://127.0.0.1:3001`; its database and runtime
+state are stored beside the executable unless `FREELLMAPI_CONFIG` or a config
+file overrides that location.
+
+## Playwright onboarding demo
+
+The Playwright demo is both a short guided onboarding recording and a
+superficial end-to-end pipeline verification. It starts the compiled server
+with an isolated database, waits for initial model synchronization, creates
+the owner account, enables anonymous Kilo access, creates a unified API key,
+opens the playground, verifies authenticated `/v1/models`, and captures
+screenshots plus video.
+
+```bash
+npm install
+npm run demo:install
+npm run demo
+```
+
+Artifacts are written to `demo-artifacts/latest` (ignored by git). Set
+`DEMO_LIVE_CHAT=1` to add a real upstream chat probe through the playground;
+that optional probe depends on external provider availability. CI runs the
+non-live version and uploads the artifacts for inspection.
+
 ### Desktop tray launcher
 
 The optional desktop build is a native tray-only launcher. It starts the
