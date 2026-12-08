@@ -203,11 +203,11 @@ impl ServerHandle {
     /// Waits until shutdown is requested through the process signal or
     /// `/api/shutdown`, then joins HTTP and scoped background work.
     pub async fn wait(self) -> Result<(), ServerError> {
-        let result = self.task.await.map_err(ServerError::Join)?;
+        let result = self.task.await.map_err(ServerError::Join);
         if let Some(background_task) = self.background_task {
             background_task.await.map_err(ServerError::Join)?;
         }
-        result
+        result?
     }
 }
 
