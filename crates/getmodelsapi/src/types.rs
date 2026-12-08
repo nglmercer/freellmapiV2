@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Pricing in USD per one million tokens.
+/// Pricing in USD per token, matching the server's legacy cost-calculation columns.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct Pricing {
     pub prompt: f64,

@@ -4,7 +4,9 @@ pub mod cohere;
 pub mod google;
 pub mod groq;
 pub mod kilo;
+pub mod llm7;
 pub mod mistral;
+pub mod pollinations;
 pub mod providers;
 pub mod together;
 
@@ -25,6 +27,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const FIVE_MINUTES: i64 = 300_000;
 
 type MemEntry = (Vec<Model>, i64);
+
+// A provider that exceeds the aggregate timeout contributes nothing rather
+// than blocking the rest of the catalog.
+const PROVIDER_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -92,9 +98,10 @@ pub fn merge_model_fields(existing: &mut Model, incoming: Model) {
     if !incoming.name.is_empty() {
         existing.name = incoming.name;
     }
-    if !incoming.provider.is_empty() {
-        existing.provider = incoming.provider;
-    }
+    // Keep the first provider as deployment provenance. The aggregate merge
+    // combines model metadata, but it must not reassign a row to a different
+    // inference provider merely because a later gateway catalogs the same
+    // upstream model id.
     if incoming.context_window != 0 {
         existing.context_window = incoming.context_window;
     }
@@ -193,6 +200,27 @@ async fn fetch_models(provider: &str, params: &FetchParams<'_>) -> Vec<Model> {
     models
 }
 
+async fn fetch_sorted_provider_results(
+    sorted: &[ProviderConfig],
+    search: Option<&str>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Vec<Option<Vec<Model>>> {
+    join_all(sorted.iter().map(|p| {
+        let params = FetchParams {
+            search,
+            limit,
+            offset,
+        };
+        async move {
+            tokio::time::timeout(PROVIDER_TIMEOUT, fetch_models(&p.name, &params))
+                .await
+                .ok()
+        }
+    }))
+    .await
+}
+
 /// Main model-discovery entry point.
 pub async fn get_models(options: GetModelsOptions) -> Vec<Model> {
     get_models_with_status(options).await.models
@@ -255,27 +283,13 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
     }
 
     // All providers: fetch concurrently, then merge in the sorted provider
-    // order so provider precedence remains deterministic. A provider that
-    // exceeds the aggregate timeout contributes nothing rather than blocking
-    // the rest of the catalog.
-    const PROVIDER_TIMEOUT: Duration = Duration::from_secs(20);
+    // order so provider precedence remains deterministic.
     let sorted: Vec<_> = sort_providers_by_free_tier(config::providers())
         .into_iter()
         .filter(|p| !exclude_list.iter().any(|e| e == &p.name))
         .collect();
-    let results = join_all(sorted.iter().map(|p| {
-        let params = FetchParams {
-            search: search.as_deref(),
-            limit: Some(limit),
-            offset: Some(offset),
-        };
-        async move {
-            tokio::time::timeout(PROVIDER_TIMEOUT, fetch_models(&p.name, &params))
-                .await
-                .ok()
-        }
-    }))
-    .await;
+    let results =
+        fetch_sorted_provider_results(&sorted, search.as_deref(), Some(limit), Some(offset)).await;
 
     let mut all_models: Vec<Model> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -319,6 +333,60 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
 
     GetModelsOutcome {
         models,
+        completed_providers,
+    }
+}
+
+/// Fetch every provider catalog without cross-provider deduplication.
+///
+/// This is the deployment-oriented view used by the proxy server: identical
+/// upstream model ids remain separate rows for each inference provider so
+/// routing cannot send a request to the wrong gateway. `get_models` remains
+/// the deduplicated public model index.
+pub async fn get_deployment_models_with_status(options: GetModelsOptions) -> GetModelsOutcome {
+    if options.provider.is_some() || options.gateway.is_some() {
+        return get_models_with_status(options).await;
+    }
+
+    let search = options.search;
+    let free = options.free;
+    let exclude_list: Vec<String> = options.exclude;
+    let limit = options.limit;
+    let offset = options.offset.unwrap_or(0);
+    let sorted: Vec<_> = sort_providers_by_free_tier(config::providers())
+        .into_iter()
+        .filter(|p| !exclude_list.iter().any(|e| e == &p.name))
+        .collect();
+    // Fetch complete provider catalogs here. Unlike the public aggregate
+    // index, limit/offset are pagination over the flattened deployment view;
+    // applying them inside each provider first would discard unique models
+    // merely because earlier providers have overlapping ids.
+    let results = fetch_sorted_provider_results(&sorted, search.as_deref(), None, None).await;
+
+    let mut all_models = Vec::new();
+    let mut completed_providers = Vec::new();
+    for (provider, models) in sorted.iter().zip(results) {
+        let Some(models) = models else {
+            tracing::warn!(provider = %provider.name, "provider model fetch timed out");
+            continue;
+        };
+        completed_providers.push(provider.name.clone());
+        all_models.extend(models);
+    }
+
+    if free == Some(true) {
+        all_models.retain(|m| m.free_tier == Some(true));
+    }
+    if let Some(limit) = limit.filter(|limit| *limit > 0) {
+        all_models.truncate(limit);
+    }
+    if offset > 0 && !all_models.is_empty() {
+        let offset = offset.min(all_models.len());
+        all_models.drain(0..offset);
+    }
+
+    GetModelsOutcome {
+        models: all_models,
         completed_providers,
     }
 }

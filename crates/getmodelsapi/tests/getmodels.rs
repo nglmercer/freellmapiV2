@@ -11,7 +11,20 @@ use getmodelsapi::{clear_cache, get_models, get_providers};
 use getmodelsapi::{scraper::providers::factory::get_scraper, utils::cache};
 
 /// Providers that work without any API key (public APIs / doc-page scrapes).
-const PUBLIC_PROVIDERS: [&str; 8] = [
+const PUBLIC_PROVIDERS: [&str; 10] = [
+    "google",
+    "mistral",
+    "huggingface",
+    "openrouter",
+    "kilo",
+    "pollinations",
+    "llm7",
+    "aimlapi",
+    "novita",
+    "sambanova",
+];
+
+const PUBLIC_SCRAPER_PROVIDERS: [&str; 8] = [
     "google",
     "mistral",
     "huggingface",
@@ -59,11 +72,13 @@ fn all_providers_have_required_fields() {
 }
 
 #[test]
-fn public_providers_exist_and_support_scraping() {
+fn public_providers_exist() {
     for name in PUBLIC_PROVIDERS {
         let p = all_providers().into_iter().find(|pr| pr.name == name);
         assert!(p.is_some(), "missing provider {name}");
-        assert!(p.unwrap().supports_scraping);
+    }
+    for name in PUBLIC_SCRAPER_PROVIDERS {
+        assert!(make_config(name).supports_scraping);
     }
 }
 
@@ -90,6 +105,9 @@ fn free_tier_providers_list_is_correct() {
     assert!(free.contains(&"mistral".to_string()));
     assert!(free.contains(&"together".to_string()));
     assert!(free.contains(&"cohere".to_string()));
+    assert!(free.contains(&"kilo".to_string()));
+    assert!(free.contains(&"pollinations".to_string()));
+    assert!(free.contains(&"llm7".to_string()));
 }
 
 // ── getProviders() ──
@@ -278,6 +296,7 @@ fn duplicate_merge_combines_complementary_fields() {
     assert_eq!(first.description.as_deref(), Some("catalog description"));
     assert_eq!(first.free_tier, Some(true));
     assert_eq!(first.supported_features, vec!["chat", "completion"]);
+    assert_eq!(first.provider, "first");
 }
 
 #[test]
@@ -403,7 +422,7 @@ async fn scrapers_return_models_without_api_key() {
         eprintln!("skipping (set GETMODELS_NETWORK_TESTS=1)");
         return;
     }
-    for name in PUBLIC_PROVIDERS {
+    for name in PUBLIC_SCRAPER_PROVIDERS {
         assert_scraper_returns_valid_models(name).await;
     }
 }
@@ -587,5 +606,42 @@ async fn cached_call_returns_near_instantly() {
         second_duration.as_millis() < 10,
         "expected a cache hit (took {:?})",
         second_duration
+    );
+}
+
+#[tokio::test]
+async fn anonymous_provider_catalogs_expose_routable_free_models() {
+    if !network_enabled() {
+        eprintln!("skipping (set GETMODELS_NETWORK_TESTS=1)");
+        return;
+    }
+
+    let kilo = getmodelsapi::api::providers::fetch_by_provider("kilo", &make_config("kilo"))
+        .await
+        .unwrap();
+    let kilo_auto = kilo
+        .iter()
+        .find(|m| m.id == "kilo-auto/free")
+        .expect("Kilo gateway catalog must include kilo-auto/free");
+    assert_eq!(kilo_auto.free_tier, Some(true));
+
+    let pollinations = getmodelsapi::api::providers::fetch_by_provider(
+        "pollinations",
+        &make_config("pollinations"),
+    )
+    .await
+    .unwrap();
+    let openai_fast = pollinations
+        .iter()
+        .find(|m| m.id == "openai-fast")
+        .expect("Pollinations catalog must include openai-fast");
+    assert_eq!(openai_fast.free_tier, Some(true));
+
+    let llm7 = getmodelsapi::api::providers::fetch_by_provider("llm7", &make_config("llm7"))
+        .await
+        .unwrap();
+    assert!(
+        llm7.iter().any(|m| m.free_tier == Some(true)),
+        "LLM7 catalog must expose at least one free-quota model"
     );
 }

@@ -9,7 +9,9 @@ use super::cohere::fetch_models_from_cohere;
 use super::google::fetch_models_from_google;
 use super::groq::fetch_models_from_groq;
 use super::kilo::fetch_models_from_kilo;
+use super::llm7::fetch_models_from_llm7;
 use super::mistral::fetch_models_from_mistral;
+use super::pollinations::fetch_models_from_pollinations;
 use super::together::fetch_models_from_together;
 
 /// Read a numeric field only when it is explicitly present and numeric
@@ -235,6 +237,8 @@ pub async fn fetch_by_provider(provider: &str, config: &ProviderConfig) -> Optio
     match provider {
         "openrouter" => Some(fetch_models_from_openrouter(config).await),
         "kilo" => Some(fetch_models_from_kilo(config).await),
+        "pollinations" => Some(fetch_models_from_pollinations(config).await),
+        "llm7" => Some(fetch_models_from_llm7(config).await),
         "groq" => Some(fetch_models_from_groq(config).await),
         "huggingface" => Some(fetch_models_from_huggingface(config).await),
         "google" => Some(fetch_models_from_google(config).await),

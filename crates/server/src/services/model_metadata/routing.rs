@@ -14,6 +14,11 @@ pub struct RoutingPolicy {
     pub free_only: bool,
     pub max_cost_usd: Option<f64>,
     pub weights: Option<Weights>,
+    /// Explicitly requested models may be forwarded when the catalog has no
+    /// context evidence; auto routing keeps unknown-context rows ineligible.
+    /// This is internal behavior rather than a public routing-policy field.
+    #[serde(skip)]
+    pub allow_unknown_context: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -272,11 +277,15 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
     }
     let effective_context = number(&metrics, "context.total", "providerDeployment")
         .or_else(|| context.map(|n| n as f64));
-    if (p.input_tokens > 0 || p.output_tokens > 0)
-        && effective_context
-            .is_none_or(|c| c < p.input_tokens.saturating_add(p.output_tokens) as f64)
-    {
-        reasons.push("insufficientOrUnknownContext".into());
+    if p.input_tokens > 0 || p.output_tokens > 0 {
+        let required = p.input_tokens.saturating_add(p.output_tokens) as f64;
+        let reject = match effective_context {
+            Some(context) => context < required,
+            None => !p.allow_unknown_context,
+        };
+        if reject {
+            reasons.push("insufficientOrUnknownContext".into());
+        }
     }
     if number(&metrics, "context.output", "providerDeployment")
         .is_some_and(|c| c < p.output_tokens as f64)
@@ -418,6 +427,7 @@ pub fn configured_policy(conn: &Connection, request: &RoutingPolicy) -> RoutingP
         .unwrap_or_default();
     base.input_tokens = request.input_tokens;
     base.output_tokens = request.output_tokens;
+    base.allow_unknown_context = request.allow_unknown_context;
     base.free_only |= request.free_only;
     if request.strategy.is_some() {
         base.strategy = request.strategy.clone();
