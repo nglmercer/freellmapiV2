@@ -226,13 +226,27 @@ impl ServerHandle {
 
 fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        // Immediate recovery/discovery work runs concurrently but is aborted
-        // if the embedded server shuts down before it completes.
-        let mut initial = tokio::spawn(async {
-            tokio::join!(
-                crate::services::video_jobs::sweep(),
-                crate::services::model_sync::run_initial_sync(),
-            );
+        // Immediate recovery/discovery work runs concurrently and uses the
+        // shutdown signal to stop at cancellation-safe boundaries.
+        let initial_shutdown = shutdown.clone();
+        let mut initial = tokio::spawn(async move {
+            tokio::join!(crate::services::video_jobs::sweep(), async move {
+                let mut sync_shutdown = initial_shutdown.clone();
+                let metadata_shutdown = initial_shutdown.clone();
+                if cancelled_during(
+                    &mut sync_shutdown,
+                    crate::services::model_sync::run_initial_sync(),
+                )
+                .await
+                {
+                    return;
+                }
+                let _ = crate::services::model_metadata::refresh::refresh_with_shutdown(
+                    false,
+                    metadata_shutdown,
+                )
+                .await;
+            });
         });
         let mut state_ticker = tokio::time::interval(STATE_SAVE_INTERVAL);
         let mut video_ticker = tokio::time::interval(VIDEO_SWEEP_INTERVAL);
@@ -272,11 +286,11 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
                     }
                 }
                 _ = metadata_ticker.tick() => {
-                    let refresh = crate::services::model_metadata::refresh::refresh(false);
-                    if cancelled_during(&mut shutdown, refresh).await {
-                        stop_initial(&mut initial).await;
-                        break;
-                    }
+                    let refresh = crate::services::model_metadata::refresh::refresh_with_shutdown(
+                        false,
+                        shutdown.clone(),
+                    );
+                    refresh.await;
                 }
                 _ = health_ticker.tick() => {
                     if cancelled_during(&mut shutdown, crate::services::health::check_all_keys()).await {
@@ -297,7 +311,7 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
 }
 
 async fn log_model_sync_result() {
-    match crate::services::model_sync::sync_models().await {
+    match crate::services::model_sync::sync_models_without_metadata_refresh().await {
         Ok(result) => tracing::info!(
             "[ModelSync] Sync done: {} added, {} updated, {} disabled",
             result.added,
@@ -320,8 +334,9 @@ where
 
 async fn stop_initial(initial: &mut JoinHandle<()>) {
     if !initial.is_finished() {
-        initial.abort();
-        let _ = (&mut *initial).await;
+        if let Err(error) = (&mut *initial).await {
+            tracing::error!("[Server] Initial background work failed during shutdown: {error}");
+        }
     }
 }
 

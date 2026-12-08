@@ -82,6 +82,14 @@ fn now_iso() -> String {
 }
 
 pub async fn sync_models() -> Result<SyncResult, String> {
+    sync_models_impl(true).await
+}
+
+pub(crate) async fn sync_models_without_metadata_refresh() -> Result<SyncResult, String> {
+    sync_models_impl(false).await
+}
+
+async fn sync_models_impl(refresh_metadata: bool) -> Result<SyncResult, String> {
     let started_at = now_iso();
 
     let log_id = {
@@ -94,7 +102,7 @@ pub async fn sync_models() -> Result<SyncResult, String> {
         conn.last_insert_rowid()
     };
 
-    match sync_models_inner(&started_at, log_id).await {
+    match sync_models_inner(&started_at, log_id, refresh_metadata).await {
         Ok(result) => Ok(result),
         Err(err) => {
             let conn = db().lock().await;
@@ -108,7 +116,11 @@ pub async fn sync_models() -> Result<SyncResult, String> {
     }
 }
 
-async fn sync_models_inner(started_at: &str, log_id: i64) -> Result<SyncResult, String> {
+async fn sync_models_inner(
+    started_at: &str,
+    log_id: i64,
+    refresh_metadata: bool,
+) -> Result<SyncResult, String> {
     let discovery = getmodelsapi::get_models_with_status(getmodelsapi::GetModelsOptions {
         limit: Some(2000),
         ..Default::default()
@@ -428,7 +440,9 @@ async fn sync_models_inner(started_at: &str, log_id: i64) -> Result<SyncResult, 
             tracing::warn!(%error,"Metadata rematch failed after model discovery");
         }
     }
-    let _ = crate::services::model_metadata::refresh::refresh(false).await;
+    if refresh_metadata {
+        let _ = crate::services::model_metadata::refresh::refresh(false).await;
+    }
     Ok(result)
 }
 
