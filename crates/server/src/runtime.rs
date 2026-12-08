@@ -230,23 +230,32 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
         // shutdown signal to stop at cancellation-safe boundaries.
         let initial_shutdown = shutdown.clone();
         let mut initial = tokio::spawn(async move {
-            tokio::join!(crate::services::video_jobs::sweep(), async move {
-                let mut sync_shutdown = initial_shutdown.clone();
-                let metadata_shutdown = initial_shutdown.clone();
-                if cancelled_during(
-                    &mut sync_shutdown,
-                    crate::services::model_sync::run_initial_sync(),
-                )
-                .await
-                {
-                    return;
+            let video_shutdown = initial_shutdown.clone();
+            tokio::join!(
+                async move {
+                    let mut video_shutdown = video_shutdown;
+                    let _ =
+                        cancelled_during(&mut video_shutdown, crate::services::video_jobs::sweep())
+                            .await;
+                },
+                async move {
+                    let mut sync_shutdown = initial_shutdown.clone();
+                    let metadata_shutdown = initial_shutdown.clone();
+                    if cancelled_during(
+                        &mut sync_shutdown,
+                        crate::services::model_sync::run_initial_sync(),
+                    )
+                    .await
+                    {
+                        return;
+                    }
+                    let _ = crate::services::model_metadata::refresh::refresh_with_shutdown(
+                        false,
+                        metadata_shutdown,
+                    )
+                    .await;
                 }
-                let _ = crate::services::model_metadata::refresh::refresh_with_shutdown(
-                    false,
-                    metadata_shutdown,
-                )
-                .await;
-            });
+            );
         });
         let mut state_ticker = tokio::time::interval(STATE_SAVE_INTERVAL);
         let mut video_ticker = tokio::time::interval(VIDEO_SWEEP_INTERVAL);
