@@ -1,0 +1,9 @@
+.git
+.github
+target
+node_modules
+client/node_modules
+demo-artifacts
+dist
+data
+*.log
