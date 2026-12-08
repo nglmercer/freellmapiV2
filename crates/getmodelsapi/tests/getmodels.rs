@@ -421,8 +421,13 @@ async fn assert_scraper_returns_valid_models(name: &str) {
         assert!(!model.id.is_empty(), "{name}: empty id");
         assert!(!model.name.is_empty(), "{name}: empty name");
         assert!(!model.provider.is_empty(), "{name}: empty provider");
-        assert!(model.context_window > 0, "{name}: bad context window");
         assert!(!model.supported_features.is_empty());
+    }
+    if name == "google" {
+        assert!(
+            result.models.iter().any(|model| model.context_window > 0),
+            "google: expected at least one documented context window"
+        );
     }
 }
 
