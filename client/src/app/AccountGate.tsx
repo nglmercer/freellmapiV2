@@ -18,10 +18,9 @@ function SetupGuard({ children, status }: { children: React.ReactNode; status: S
     return <Navigate to="/setup" replace />
   }
 
-  if (status.isSetup && location.pathname === '/setup') {
-    return <Navigate to="/playground" replace />
-  }
-
+  // Do not redirect away from /setup once a first key exists: the setup
+  // endpoint already becomes true after step 2, while the wizard still has
+  // the unified-key and completion steps to show.
   return <>{children}</>
 }
 
