@@ -3,6 +3,7 @@ name = "server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "FreeLLMAPI — OpenAI-compatible proxy over free-tier providers"
 default-run = "server"
 
@@ -26,14 +27,13 @@ desktop-tray = [
 ]
 
 [dependencies]
-getmodelsapi = { path = "../getmodelsapi" }
+getmodelsapi = { path = "../getmodelsapi", version = "0.1.0" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
-tokio-stream = { workspace = true }
 regex = { workspace = true }
 rand = { workspace = true }
 hex = { workspace = true }

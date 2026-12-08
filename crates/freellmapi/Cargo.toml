@@ -1,0 +1,16 @@
+[package]
+name = "freellmapi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Embeddable FreeLLMAPI proxy server and free-tier model discovery library"
+
+[dependencies]
+server = { path = "../server", version = "0.1.0" }
+getmodelsapi = { path = "../getmodelsapi", version = "0.1.0" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+reqwest = { workspace = true }
+serde_json = { workspace = true }

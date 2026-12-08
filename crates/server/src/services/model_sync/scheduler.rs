@@ -2,13 +2,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::sync::sync_models;
+use super::sync::{sync_models, sync_models_without_metadata_refresh};
 
 const SYNC_INTERVAL_MS: u64 = 6 * 60 * 60 * 1000;
 
 pub async fn run_initial_sync() {
     tracing::info!("[ModelSync] Running initial sync...");
-    match sync_models().await {
+    match sync_models_without_metadata_refresh().await {
         Ok(result) => {
             tracing::info!(
                 "[ModelSync] Initial sync done: {} added (active), {} stored (disabled), \

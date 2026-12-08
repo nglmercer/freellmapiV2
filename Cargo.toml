@@ -1,11 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/getmodelsapi", "crates/server"]
+members = ["crates/freellmapi", "crates/getmodelsapi", "crates/server"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/nglmercer/freellmapiV2"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -14,7 +15,6 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "multipart"] }
 chrono = { version = "0.4", features = ["serde"] }
 futures = "0.3"
-tokio-stream = "0.1"
 regex = "1"
 rand = "0.9"
 hex = "0.4"

@@ -4,12 +4,65 @@ FreeLLMAPI is a Rust backend with an OpenAI-compatible API and a React/Vite admi
 
 ## Architecture
 
-- `crates/server` — Rust HTTP server, provider adapters, routing, SQLite persistence, health checks, analytics, and graceful shutdown.
+- `crates/freellmapi` — public Rust embedding facade for the proxy lifecycle and model discovery.
+- `crates/server` — Rust HTTP server implementation, provider adapters, routing, SQLite persistence, health checks, analytics, and graceful shutdown.
 - `crates/getmodelsapi` — Rust model discovery, scraping, filtering, enrichment, caching, and serialization.
 - `client` — React/Vite/TypeScript dashboard.
 - `shared` — TypeScript types shared with the dashboard.
 
 The backend and model-discovery implementations are entirely Rust. The frontend remains TypeScript as intended.
+
+## Use as a Rust library
+
+The public embedding crate is `freellmapi`. It exposes the server lifecycle
+(`ServerBuilder`/`ServerHandle`), the complete `Config` structure, and the
+model-discovery API under `freellmapi::models`. Pin an immutable commit or tag
+when consuming it from git:
+
+```toml
+[dependencies]
+freellmapi = { git = "https://github.com/nglmercer/freellmapiV2", rev = "<commit-or-tag>" }
+tokio = { version = "1", features = ["full"] }
+```
+
+```rust
+use freellmapi::{Config, ServerBuilder};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = Config::default();
+    config.server.port = 0; // choose a free local port
+    config.database.path = Some("data/embedded.db".into());
+
+    let server = ServerBuilder::new(config)
+        .with_logging(false)          // the host application owns tracing
+        .with_process_signals(false)  // the host application owns signals
+        .with_background_tasks(true)
+        .start()
+        .await?;
+
+    println!("OpenAI base URL: {}", server.openai_base_url());
+    server.shutdown().await?;
+    Ok(())
+}
+```
+
+`server.shutdown()` saves runtime state and waits for graceful shutdown. To
+reuse the normal `config.toml` loading behavior instead of constructing
+`Config` manually, start with `ServerBuilder::from_config_file()`. If only
+model discovery is needed, depend on the smaller `getmodelsapi` crate instead
+and call `getmodelsapi::get_models`.
+
+The server currently keeps SQLite, authentication, provider routing, and
+runtime state process-wide, so one process should initialize one server
+configuration at a time. Install the configuration through `ServerBuilder`
+before calling APIs that read global server state. Sequential restart after a
+clean shutdown is supported, but independent isolated servers in one process
+are not yet supported.
+
+The supported consumption mode is a pinned git revision; crates.io publication
+is not available yet. A future Node/N-API package should wrap this lifecycle
+API while keeping HTTP `/v1` as the language-neutral application interface.
 
 ## Requirements
 

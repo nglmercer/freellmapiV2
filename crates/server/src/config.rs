@@ -141,7 +141,8 @@ impl Config {
         Ok(config)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    /// Validates values that must hold regardless of how the config was constructed.
+    pub fn validate(&self) -> Result<(), String> {
         if self.server.bind_address.trim().is_empty() {
             return Err("server.bind_address must not be empty".to_string());
         }
@@ -182,6 +183,43 @@ pub fn load_from(path: &Path) -> Result<Config, String> {
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitError {
+    /// A process can have only one active server configuration.
+    AlreadyInitialized,
+}
+
+impl std::fmt::Display for InitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AlreadyInitialized => write!(
+                f,
+                "server configuration is already initialized with different values"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for InitError {}
+
+/// Installs an explicitly constructed configuration for this process.
+///
+/// Library callers use this through `runtime::ServerBuilder`; the binary uses
+/// a config loaded from `config.toml`. Reinstalling the same values is a
+/// no-op, while attempting to change them after initialization is an error.
+pub fn init_with(config: Config) -> Result<(), InitError> {
+    if let Some(existing) = CONFIG.get() {
+        return if *existing == config {
+            Ok(())
+        } else {
+            Err(InitError::AlreadyInitialized)
+        };
+    }
+    CONFIG
+        .set(config)
+        .map_err(|_| InitError::AlreadyInitialized)
+}
+
 /// Loads the configuration once. Call early at startup; an invalid file stops
 /// the process with a message that names the file and the problem.
 pub fn init() {
@@ -192,7 +230,7 @@ pub fn init() {
             std::process::exit(1);
         }
     };
-    let _ = CONFIG.set(config);
+    let _ = init_with(config);
 }
 
 /// The active configuration. Loads with defaults if [`init`] was not called.
