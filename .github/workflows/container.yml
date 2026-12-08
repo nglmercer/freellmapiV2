@@ -40,7 +40,12 @@ jobs:
             echo "A release version is required" >&2
             exit 1
           fi
-          image_tag="$(printf '%s' "$version" | sed 's/[^A-Za-z0-9_.-]/-/g')"
+          image_tag="$(printf '%s' "$version" | sed -e 's/+/_/g' -e 's/[^A-Za-z0-9_.-]/-/g')"
+          # Digest normalized tags so distinct release versions cannot overwrite each other.
+          if [ "$image_tag" != "$version" ]; then
+            digest="$(printf '%s' "$version" | sha256sum | cut -c1-12)"
+            image_tag="${image_tag:0:114}-h${digest}"
+          fi
           if [[ ! "$image_tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
             echo "Release version $version cannot be represented as a Docker tag" >&2
             exit 1
