@@ -28,6 +28,7 @@ pub struct Config {
     pub dashboard: DashboardConfig,
     pub limits: LimitsConfig,
     pub media: MediaConfig,
+    pub metadata: MetadataConfig,
     pub sources: SourcesConfig,
 }
 
@@ -78,6 +79,13 @@ pub struct LimitsConfig {
 pub struct MediaConfig {
     /// Upstream media calls allowed in flight at once.
     pub max_concurrency: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct MetadataConfig {
+    /// Numeric cross-source differences within this percentage are not review conflicts.
+    pub conflict_numeric_tolerance_percent: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
@@ -142,6 +150,9 @@ impl Config {
         }
         if self.media.max_concurrency == 0 {
             return Err("media.max_concurrency must be greater than zero".to_string());
+        }
+        if self.metadata.conflict_numeric_tolerance_percent > 100 {
+            return Err("metadata.conflict_numeric_tolerance_percent must be 0..100".to_string());
         }
         for origin in &self.dashboard.origins {
             if origin.trim().is_empty() || origin.trim() == "*" {
@@ -230,6 +241,9 @@ mod tests {
             [media]
             max_concurrency = 4
 
+            [metadata]
+            conflict_numeric_tolerance_percent = 2
+
             [sources]
             huggingface_metadata_repos = ["org/model"]
             artificial_analysis_url = "https://mirror.example.test/aa"
@@ -240,6 +254,7 @@ mod tests {
         assert_eq!(c.server.static_dir, Some(PathBuf::from("/srv/dashboard")));
         assert_eq!(c.dashboard.origins, vec!["http://pi.local:3001"]);
         assert_eq!(c.media.max_concurrency, 4);
+        assert_eq!(c.metadata.conflict_numeric_tolerance_percent, 2);
         assert_eq!(c.sources.huggingface_metadata_repos, vec!["org/model"]);
     }
 
@@ -262,6 +277,7 @@ mod tests {
         assert!(Config::parse("[limits]\nv1_max_body_bytes = 0\n").is_err());
         assert!(Config::parse("[dashboard]\norigins = [\"*\"]\n").is_err());
         assert!(Config::parse("[server]\nbind_address = \"\"\n").is_err());
+        assert!(Config::parse("[metadata]\nconflict_numeric_tolerance_percent = 101\n").is_err());
     }
 
     #[test]

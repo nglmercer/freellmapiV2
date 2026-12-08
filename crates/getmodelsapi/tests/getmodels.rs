@@ -3,6 +3,8 @@
 //! Tests that hit the network are gated behind `GETMODELS_NETWORK_TESTS=1`
 //! and skip gracefully otherwise.
 
+use getmodelsapi::api::merge_model_fields;
+use getmodelsapi::api::providers::free_tier_from_pricing;
 use getmodelsapi::config::providers as all_providers;
 use getmodelsapi::types::{GetModelsOptions, Model, ProviderConfig, ProviderType};
 use getmodelsapi::{clear_cache, get_models, get_providers};
@@ -19,6 +21,11 @@ const PUBLIC_PROVIDERS: [&str; 8] = [
     "novita",
     "sambanova",
 ];
+
+fn cache_test_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &LOCK
+}
 
 fn network_enabled() -> bool {
     matches!(
@@ -192,6 +199,7 @@ fn provider_config_never_serializes_api_key() {
 
 #[test]
 fn cache_roundtrips_and_clear() {
+    let _guard = cache_test_lock().blocking_lock();
     let key = format!("test-roundtrip-{}", std::process::id());
     let path = getmodelsapi::utils::cache::get_cache_path(&key);
     let _ = std::fs::remove_file(&path);
@@ -224,6 +232,151 @@ fn cache_key_is_sanitized_like_ts() {
     assert!(!fname.contains(':'));
     assert!(!fname.contains('{'));
     assert!(!fname.contains('"'));
+}
+
+// ── Dedup merge and free-tier derivation ──
+
+fn test_model(id: &str, provider: &str) -> Model {
+    Model {
+        id: id.into(),
+        name: id.into(),
+        provider: provider.into(),
+        gateway: None,
+        context_window: 0,
+        supported_features: vec![],
+        pricing: None,
+        url: None,
+        description: None,
+        free_tier: None,
+    }
+}
+
+#[test]
+fn duplicate_merge_combines_complementary_fields() {
+    let mut first = test_model("shared/model", "first");
+    first.context_window = 128_000;
+    first.supported_features = vec!["chat".into()];
+    first.free_tier = Some(true);
+
+    let mut second = test_model("shared/model", "second");
+    second.pricing = Some(getmodelsapi::Pricing {
+        prompt: 0.0,
+        completion: 0.0,
+    });
+    second.description = Some("catalog description".into());
+    second.supported_features = vec!["completion".into()];
+
+    merge_model_fields(&mut first, second);
+    assert_eq!(first.context_window, 128_000);
+    assert_eq!(
+        first.pricing,
+        Some(getmodelsapi::Pricing {
+            prompt: 0.0,
+            completion: 0.0
+        })
+    );
+    assert_eq!(first.description.as_deref(), Some("catalog description"));
+    assert_eq!(first.free_tier, Some(true));
+    assert_eq!(first.supported_features, vec!["chat", "completion"]);
+}
+
+#[test]
+fn duplicate_merge_free_tier_true_wins_other_fields_last_write_wins() {
+    let mut first = test_model("shared/model", "first");
+    first.pricing = Some(getmodelsapi::Pricing {
+        prompt: 1.0,
+        completion: 2.0,
+    });
+    first.free_tier = Some(false);
+    first.description = Some("first".into());
+
+    let mut second = test_model("shared/model", "second");
+    second.pricing = Some(getmodelsapi::Pricing {
+        prompt: 3.0,
+        completion: 4.0,
+    });
+    second.free_tier = Some(true);
+    second.description = Some("second".into());
+
+    merge_model_fields(&mut first, second);
+    assert_eq!(first.free_tier, Some(true));
+    assert_eq!(
+        first.pricing,
+        Some(getmodelsapi::Pricing {
+            prompt: 3.0,
+            completion: 4.0
+        })
+    );
+    assert_eq!(first.description.as_deref(), Some("second"));
+}
+
+#[test]
+fn free_tier_derivation_uses_only_explicit_evidence() {
+    let zero = getmodelsapi::Pricing {
+        prompt: 0.0,
+        completion: 0.0,
+    };
+    let paid = getmodelsapi::Pricing {
+        prompt: 0.1,
+        completion: 0.0,
+    };
+    assert_eq!(
+        free_tier_from_pricing("vendor/model:free", None),
+        Some(true)
+    );
+    assert_eq!(
+        free_tier_from_pricing("vendor/model", Some(zero)),
+        Some(true)
+    );
+    assert_eq!(
+        free_tier_from_pricing("vendor/model", Some(paid)),
+        Some(false)
+    );
+    assert_eq!(free_tier_from_pricing("vendor/model", None), None);
+}
+
+#[tokio::test]
+async fn free_filter_returns_cached_api_models_with_zero_prices() {
+    let _guard = cache_test_lock().lock().await;
+    let key = "models:google:{\"limit\":100,\"offset\":0}";
+    let mut model = test_model("cached-free-model", "google");
+    model.context_window = 4096;
+    model.supported_features = vec!["chat".into()];
+    model.pricing = Some(getmodelsapi::Pricing {
+        prompt: 0.0,
+        completion: 0.0,
+    });
+    model.free_tier = free_tier_from_pricing(&model.id, model.pricing);
+    assert_eq!(model.free_tier, Some(true));
+    let mut paid = test_model("cached-paid-model", "google");
+    paid.free_tier = Some(false);
+    cache::cache_set(key, &vec![model, paid], cache::ONE_HOUR);
+
+    let provider_models = get_models(GetModelsOptions {
+        provider: Some("google".into()),
+        free: Some(true),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(provider_models.len(), 1);
+    assert_eq!(provider_models[0].id, "cached-free-model");
+
+    let exclude = all_providers()
+        .into_iter()
+        .filter_map(|p| (p.name != "google").then_some(p.name))
+        .collect();
+    let models = get_models(GetModelsOptions {
+        free: Some(true),
+        exclude,
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "cached-free-model");
+    assert_eq!(models[0].free_tier, Some(true));
+
+    let path = cache::get_cache_path(key);
+    let _ = std::fs::remove_file(path);
 }
 
 // ── Scraper execution: public providers must return models (network) ──

@@ -10,13 +10,16 @@ pub mod together;
 
 use crate::config;
 use crate::scraper::scrape_all_providers;
-use crate::types::{FetchParams, GetModelsOptions, Model, ProviderConfig, ProviderType};
+use crate::types::{
+    FetchParams, GetModelsOptions, GetModelsOutcome, Model, ProviderConfig, ProviderType,
+};
 use crate::utils::cache::{cache_get, cache_set, ONE_HOUR};
+use futures::future::join_all;
 use providers::fetch_by_provider;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // Two-level cache: in-memory (5-minute TTL) plus disk (one hour).
 const FIVE_MINUTES: i64 = 300_000;
@@ -77,6 +80,45 @@ fn sort_providers_by_free_tier(mut providers: Vec<ProviderConfig>) -> Vec<Provid
         a_score.cmp(&b_score).then(a.priority.cmp(&b.priority))
     });
     providers
+}
+
+/// Merge a duplicate model id into the existing catalog entry.
+///
+/// Populated optional fields on `incoming` fill missing values on `existing`;
+/// when both sides are populated the later provider wins per field, except
+/// `freeTier`, where positive free-tier evidence is sticky. Zero/empty scalar
+/// values are treated as absent so a fallback cannot erase known metadata.
+pub fn merge_model_fields(existing: &mut Model, incoming: Model) {
+    if !incoming.name.is_empty() {
+        existing.name = incoming.name;
+    }
+    if !incoming.provider.is_empty() {
+        existing.provider = incoming.provider;
+    }
+    if incoming.context_window != 0 {
+        existing.context_window = incoming.context_window;
+    }
+    for feature in incoming.supported_features {
+        if !existing.supported_features.contains(&feature) {
+            existing.supported_features.push(feature);
+        }
+    }
+
+    fn merge_option<T>(existing: &mut Option<T>, incoming: Option<T>) {
+        if incoming.is_some() {
+            *existing = incoming;
+        }
+    }
+    merge_option(&mut existing.gateway, incoming.gateway);
+    merge_option(&mut existing.pricing, incoming.pricing);
+    merge_option(&mut existing.url, incoming.url);
+    merge_option(&mut existing.description, incoming.description);
+
+    existing.free_tier = match (existing.free_tier, incoming.free_tier) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (current, incoming @ Some(_)) => incoming.or(current),
+        (current, None) => current,
+    };
 }
 
 /// Search predicate shared by `fetch_models` and the final `get_models`
@@ -153,6 +195,13 @@ async fn fetch_models(provider: &str, params: &FetchParams<'_>) -> Vec<Model> {
 
 /// Main model-discovery entry point.
 pub async fn get_models(options: GetModelsOptions) -> Vec<Model> {
+    get_models_with_status(options).await.models
+}
+
+/// Model discovery with per-provider completion status. A provider omitted
+/// from `completed_providers` timed out and is not evidence that its catalog
+/// is empty.
+pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutcome {
     let provider = options.provider;
     let gateway = options.gateway;
     let search = options.search;
@@ -163,54 +212,84 @@ pub async fn get_models(options: GetModelsOptions) -> Vec<Model> {
 
     if let Some(provider) = provider {
         if exclude_list.iter().any(|e| e == &provider) {
-            return Vec::new();
+            return GetModelsOutcome::default();
         }
         let params = FetchParams {
             search: search.as_deref(),
             limit: Some(limit),
             offset: Some(offset),
         };
-        return fetch_models(&provider, &params).await;
+        let mut models = fetch_models(&provider, &params).await;
+        if free == Some(true) {
+            models.retain(|m| m.free_tier == Some(true));
+        }
+        return GetModelsOutcome {
+            models,
+            completed_providers: vec![provider],
+        };
     }
 
     if let Some(gateway) = gateway {
         if exclude_list.iter().any(|e| e == &gateway) {
-            return Vec::new();
+            return GetModelsOutcome::default();
         }
         let gw = config::providers()
             .into_iter()
             .find(|p| p.name == gateway && p.type_ == ProviderType::Gateway);
         let Some(gw) = gw else {
-            return Vec::new();
+            return GetModelsOutcome::default();
         };
         let params = FetchParams {
             search: search.as_deref(),
             limit: Some(limit),
             offset: Some(offset),
         };
-        return fetch_models(&gw.name, &params).await;
+        let mut models = fetch_models(&gw.name, &params).await;
+        if free == Some(true) {
+            models.retain(|m| m.free_tier == Some(true));
+        }
+        return GetModelsOutcome {
+            models,
+            completed_providers: vec![gw.name],
+        };
     }
 
-    // All providers: sort, fetch sequentially, dedup by model id (last write wins).
-    let sorted = sort_providers_by_free_tier(config::providers());
-    let mut all_models: Vec<Model> = Vec::new();
-    let mut seen_ids: HashSet<String> = HashSet::new();
-
-    for p in sorted {
-        if exclude_list.iter().any(|e| e == &p.name) {
-            continue;
-        }
+    // All providers: fetch concurrently, then merge in the sorted provider
+    // order so provider precedence remains deterministic. A provider that
+    // exceeds the aggregate timeout contributes nothing rather than blocking
+    // the rest of the catalog.
+    const PROVIDER_TIMEOUT: Duration = Duration::from_secs(20);
+    let sorted: Vec<_> = sort_providers_by_free_tier(config::providers())
+        .into_iter()
+        .filter(|p| !exclude_list.iter().any(|e| e == &p.name))
+        .collect();
+    let results = join_all(sorted.iter().map(|p| {
         let params = FetchParams {
             search: search.as_deref(),
             limit: Some(limit),
             offset: Some(offset),
         };
-        let models = fetch_models(&p.name, &params).await;
+        async move {
+            tokio::time::timeout(PROVIDER_TIMEOUT, fetch_models(&p.name, &params))
+                .await
+                .ok()
+        }
+    }))
+    .await;
+
+    let mut all_models: Vec<Model> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut completed_providers = Vec::new();
+    for (provider, models) in sorted.iter().zip(results) {
+        let Some(models) = models else {
+            tracing::warn!(provider = %provider.name, "provider model fetch timed out");
+            continue;
+        };
+        completed_providers.push(provider.name.clone());
         for m in models {
             if seen_ids.contains(&m.id) {
-                // "allModels.set(m.id, m)" — last write wins, position preserved.
                 if let Some(existing) = all_models.iter_mut().find(|x| x.id == m.id) {
-                    *existing = m;
+                    merge_model_fields(existing, m);
                 }
             } else {
                 seen_ids.insert(m.id.clone());
@@ -238,7 +317,10 @@ pub async fn get_models(options: GetModelsOptions) -> Vec<Model> {
         models.drain(0..offset);
     }
 
-    models
+    GetModelsOutcome {
+        models,
+        completed_providers,
+    }
 }
 
 /// Return every registered provider without serializing API keys.

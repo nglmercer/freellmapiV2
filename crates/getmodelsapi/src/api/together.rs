@@ -1,6 +1,8 @@
 //! Together models API client.
 
-use crate::types::{Model, Pricing, ProviderConfig};
+use crate::types::{Model, ProviderConfig};
+
+use super::providers::{complete_pricing, free_tier_from_pricing};
 use crate::utils::http::{get_json, HttpConfig};
 use std::time::Duration;
 
@@ -33,27 +35,8 @@ pub async fn fetch_models_from_together(provider: &ProviderConfig) -> Vec<Model>
                         .filter(|s| !s.is_empty())
                         .unwrap_or(&id)
                         .to_string();
-                    let pricing_json = m.get("pricing");
-                    let has_pricing = pricing_json.map(|p| !p.is_null()).unwrap_or(false);
-                    // A string "0" is not treated as numeric zero for the
-                    // free-tier check, so retain the provider's value type.
-                    let pricing = if has_pricing {
-                        Some(Pricing {
-                            prompt: numeric_or_zero(pricing_json.and_then(|p| p.get("input"))),
-                            completion: numeric_or_zero(pricing_json.and_then(|p| p.get("output"))),
-                        })
-                    } else {
-                        None
-                    };
-                    // Models without pricing or with numeric zero pricing are
-                    // considered free-tier entries.
-                    let free_tier = if has_pricing {
-                        let input = pricing_json.and_then(|p| p.get("input"));
-                        let output = pricing_json.and_then(|p| p.get("output"));
-                        is_num_zero(input) && is_num_zero(output)
-                    } else {
-                        true
-                    };
+                    let pricing = complete_pricing(m.get("pricing"), "input", "output");
+                    let free_tier = free_tier_from_pricing(&id, pricing);
                     models.push(Model {
                         id: id.clone(),
                         name,
@@ -68,7 +51,7 @@ pub async fn fetch_models_from_together(provider: &ProviderConfig) -> Vec<Model>
                         pricing,
                         url: Some(format!("https://api.together.xyz/models/{id}")),
                         description: None,
-                        free_tier: Some(free_tier),
+                        free_tier,
                     });
                 }
             }
@@ -78,21 +61,5 @@ pub async fn fetch_models_from_together(provider: &ProviderConfig) -> Vec<Model>
             tracing::error!("Failed to fetch models from Together: {e}");
             Vec::new()
         }
-    }
-}
-
-fn numeric_or_zero(v: Option<&serde_json::Value>) -> f64 {
-    match v {
-        Some(serde_json::Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(serde_json::Value::String(s)) => s.trim().parse().unwrap_or(0.0),
-        _ => 0.0,
-    }
-}
-
-/// Only a JSON number zero counts; a string `"0"` remains distinct.
-fn is_num_zero(v: Option<&serde_json::Value>) -> bool {
-    match v {
-        Some(serde_json::Value::Number(n)) => n.as_f64() == Some(0.0),
-        _ => false,
     }
 }

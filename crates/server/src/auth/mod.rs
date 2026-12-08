@@ -320,11 +320,61 @@ pub async fn require_api_access(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Principal authorized to contribute external model metadata.
+#[derive(Clone, Debug)]
+pub struct MetadataWritePrincipal {
+    /// Stable Better Auth key id when authenticated with an API key; `None`
+    /// for the owner dashboard session.
+    pub key_id: Option<String>,
+}
+
+/// Requires either the owner dashboard session or an API key explicitly
+/// scoped for metadata writes. Inference-only keys must not be able to alter
+/// routing evidence.
+pub async fn require_metadata_write(mut request: Request, next: Next) -> Response {
+    let (method, uri, headers) = (
+        request.method().clone(),
+        request.uri().clone(),
+        request.headers().clone(),
+    );
+    if let Some(key) = bearer_token(&headers).or_else(|| header_value(&headers, "x-api-key")) {
+        return match state()
+            .api_keys
+            .authenticate(&key, Some("metadata:write"))
+            .await
+        {
+            Ok(key) => {
+                request.extensions_mut().insert(MetadataWritePrincipal {
+                    key_id: Some(key.key_id),
+                });
+                next.run(request).await
+            }
+            Err(AuthError::Forbidden(_)) => (
+                StatusCode::FORBIDDEN,
+                Json(json!({"error":{"message":"API key requires the metadata:write scope.","type":"authorization_error"}})),
+            )
+                .into_response(),
+            Err(_) => Rejection::InvalidCredential.into_response(),
+        };
+    }
+    if session_principal(method, uri, headers.clone())
+        .await
+        .is_some()
+    {
+        request
+            .extensions_mut()
+            .insert(MetadataWritePrincipal { key_id: None });
+        return next.run(request).await;
+    }
+    Rejection::MissingCredential.into_response()
+}
+
 /// Why an `/v1` request was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rejection {
     MissingCredential,
     InvalidCredential,
+    InsufficientScope,
 }
 
 impl IntoResponse for Rejection {
@@ -336,9 +386,17 @@ impl IntoResponse for Rejection {
             Self::InvalidCredential => {
                 "Invalid API key. Create one in the dashboard Settings page."
             }
+            Self::InsufficientScope => {
+                "API key requires the inference scope. Legacy unscoped keys retain inference access."
+            }
         };
         tracing::info!("[Auth] Rejected API request: {message}");
-        unauthorized(message, "authentication_error")
+        let status = if self == Rejection::InsufficientScope {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::UNAUTHORIZED
+        };
+        unauthorized_with_status(status, message, "authentication_error")
     }
 }
 
@@ -350,8 +408,14 @@ pub async fn authorize_api_request(
     headers: HeaderMap,
 ) -> Result<(), Rejection> {
     if let Some(key) = bearer_token(&headers).or_else(|| header_value(&headers, "x-api-key")) {
-        if state().api_keys.authenticate(&key, None).await.is_ok() {
-            return Ok(());
+        if let Ok(key) = state().api_keys.authenticate(&key, None).await {
+            // Legacy keys predate scopes and retain inference access. Once a
+            // key has explicit scopes, inference must be granted explicitly so
+            // metadata-only agent keys cannot consume provider quota.
+            if key.scopes.is_empty() || key.scopes.iter().any(|scope| scope == "inference") {
+                return Ok(());
+            }
+            return Err(Rejection::InsufficientScope);
         }
     }
     if session_principal(method, uri, headers.clone())
@@ -409,8 +473,12 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 fn unauthorized(message: &str, kind: &str) -> Response {
+    unauthorized_with_status(StatusCode::UNAUTHORIZED, message, kind)
+}
+
+fn unauthorized_with_status(status: StatusCode, message: &str, kind: &str) -> Response {
     (
-        StatusCode::UNAUTHORIZED,
+        status,
         Json(json!({ "error": { "message": message, "type": kind } })),
     )
         .into_response()

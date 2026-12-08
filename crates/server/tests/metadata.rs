@@ -719,3 +719,547 @@ async fn case_collisions_are_reviewable_instead_of_last_row_wins() {
     assert_eq!(result.ambiguous, 1);
     assert_eq!(result.matched, 0);
 }
+
+#[tokio::test]
+async fn case_distinct_reviewed_decisions_do_not_overwrite_each_other() {
+    let _app = common::setup().await;
+    let conn = db().lock().await;
+    conn.execute(
+        "INSERT INTO canonical_models(canonical_id,display_name) VALUES('case-one','case-one'),('case-two','case-two')",
+        [],
+    )
+    .unwrap();
+    let first: i64 = conn
+        .query_row(
+            "SELECT id FROM canonical_models WHERE canonical_id='case-one'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let second: i64 = conn
+        .query_row(
+            "SELECT id FROM canonical_models WHERE canonical_id='case-two'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    for (key, canonical) in [("Case-Model", first), ("case-model", second)] {
+        conn.execute(
+            "INSERT INTO metadata_match_decisions(source,source_model_id,decision,canonical_model_id,reason,updated_at) VALUES('case-source',?1,'matched',?2,'test','2026-01-01T00:00:00Z')",
+            rusqlite::params![key, canonical],
+        )
+        .unwrap();
+    }
+    let index = server::services::model_metadata::matching::MatchIndex::load(&conn).unwrap();
+    let upper = index.resolve_identity(
+        "case-source",
+        "Case-Model",
+        "Case-Model",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    let lower = index.resolve_identity(
+        "case-source",
+        "case-model",
+        "case-model",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    let third = index.resolve_identity(
+        "case-source",
+        "CASE-MODEL",
+        "CASE-MODEL",
+        None,
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+    );
+    assert_eq!(upper.canonical, Some(first));
+    assert_eq!(lower.canonical, Some(second));
+    assert_eq!(third.status, "ambiguous");
+}
+
+#[tokio::test]
+async fn canonical_and_provider_model_requests_have_distinct_review_identities() {
+    let app = common::setup().await;
+    let canonical = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({"modelId":"google/case-target","reason":"canonical scoped request"}),
+    )
+    .await;
+    assert_eq!(canonical.status, 200, "{}", canonical.text);
+    let provider = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({"modelId":"case-target","provider":"google","reason":"provider scoped request"}),
+    )
+    .await;
+    assert_eq!(provider.status, 200, "{}", provider.text);
+    assert_ne!(
+        canonical.body["sourceModelId"].as_str().unwrap(),
+        provider.body["sourceModelId"].as_str().unwrap()
+    );
+    let decisions: i64 = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT COUNT(*) FROM metadata_match_decisions WHERE source='model-requests' AND source_model_id IN (?1,?2)",
+            rusqlite::params![
+                canonical.body["sourceModelId"].as_str().unwrap(),
+                provider.body["sourceModelId"].as_str().unwrap()
+            ],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(decisions, 2);
+}
+
+#[tokio::test]
+async fn model_request_enters_match_queue_and_resolution_updates_effective_value() {
+    let app = common::setup().await;
+    {
+        let mut conn = db().lock().await;
+        persistence::ingest(&mut conn, "models-dev", &[]).unwrap();
+    }
+    let response = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({
+            "modelId":"gemini-2.5-pro",
+            "provider":"google",
+            "fields":{"contextWindow":128000,"freeTier":false},
+            "reason":"Correct the catalog deployment metadata",
+            "submitter":"integration-test"
+        }),
+    )
+    .await;
+    assert_eq!(response.status, 200, "{}", response.text);
+    assert_eq!(response.body["observations"], 2);
+
+    let queue = common::get(&app.app, "/api/metadata/matches?status=unmatched").await;
+    assert_eq!(queue.status, 200);
+    let item = queue.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["source"] == "model-requests" && row["sourceModelId"] == "google/gemini-2.5-pro"
+        })
+        .expect("pending model request in unmatched queue")
+        .clone();
+    let observation_id = item["id"].as_i64().unwrap();
+    let proposed = item["fields"].as_array().expect("proposed fields in queue");
+    assert!(proposed.iter().any(|field| {
+        field["metric"] == "context.total" && field["value"]["value"] == 128000.0
+    }));
+    assert!(proposed.iter().any(|field| {
+        field["metric"] == "availability.free" && field["value"]["value"] == false
+    }));
+
+    let (deployment, canonical): (i64, i64) = {
+        let conn = db().lock().await;
+        conn.query_row(
+            "SELECT id,canonical_model_id FROM models WHERE platform='google' AND model_id='gemini-2.5-pro'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    let resolved = common::post_json(
+        &app.app,
+        &format!("/api/metadata/matches/{observation_id}/resolve"),
+        &app.api_key,
+        json!({"canonicalModelId":canonical,"reason":"Reviewed contributed correction"}),
+    )
+    .await;
+    assert_eq!(resolved.status, 200, "{}", resolved.text);
+
+    let detail = common::get(&app.app, &format!("/api/models/{deployment}/metadata")).await;
+    assert_eq!(detail.status, 200);
+    let metrics = detail.body["metrics"].as_array().unwrap();
+    assert!(metrics.iter().any(|row| {
+        row["metric"] == "context.total"
+            && row["source"] == "model-requests"
+            && row["value"]["value"] == 128000.0
+            && row["verified"] == true
+    }));
+    let status: String = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT match_status FROM model_metadata_observations WHERE source='model-requests' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "matched");
+}
+
+#[tokio::test]
+async fn rejected_model_request_survives_contributed_resync() {
+    let app = common::setup().await;
+    let response = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({
+            "modelId":"unknown-contributed-model",
+            "fields":{"contextWindow":8192},
+            "reason":"Possible missing model"
+        }),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    let observation_id: i64 = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT MIN(id) FROM model_metadata_observations WHERE source='model-requests'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let resolved = common::post_json(
+        &app.app,
+        &format!("/api/metadata/matches/{observation_id}/resolve"),
+        &app.api_key,
+        json!({"reject":true,"reason":"Not a supported model"}),
+    )
+    .await;
+    assert_eq!(resolved.status, 200);
+
+    let row = server::services::model_metadata::submissions::build_observation(
+        "model-requests",
+        "canonical:unknown-contributed-model",
+        "unknown-contributed-model",
+        None,
+        None,
+        "context.total",
+        &json!(8192),
+        server::services::model_metadata::types::MetricScope::CanonicalModel,
+        "resync",
+        "integration-test",
+        0.4,
+        None,
+        None,
+    )
+    .unwrap();
+    let mut conn = db().lock().await;
+    persistence::ingest(&mut conn, "model-requests", &[row]).unwrap();
+    let status: String = conn
+        .query_row(
+            "SELECT match_status FROM model_metadata_observations WHERE source='model-requests'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "rejected");
+}
+
+#[tokio::test]
+async fn agent_observations_are_low_confidence_unverified_and_audited() {
+    let app = common::setup().await;
+    let unauthenticated = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        None,
+        Some(json!({"agentId":"research-agent","reason":"x","observations":[]})),
+    )
+    .await;
+    assert_eq!(unauthenticated.status, 401);
+    let inference_key = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(&app.api_key),
+        Some(json!({"agentId":"research-agent","reason":"x","observations":[]})),
+    )
+    .await;
+    assert_eq!(inference_key.status, 403);
+    let owner = common::owner_credential();
+    let created_key = common::request(
+        &app.app,
+        "POST",
+        "/api/auth/api-key/create",
+        Some(&owner),
+        Some(json!({"name":"metadata-test","scopes":["metadata:write"]})),
+    )
+    .await;
+    assert_eq!(created_key.status, 200, "{}", created_key.text);
+    let scoped_key = created_key.body["key"].as_str().unwrap().to_string();
+    let metadata_key_cannot_infer =
+        common::request(&app.app, "GET", "/v1/models", Some(&scoped_key), None).await;
+    assert_eq!(metadata_key_cannot_infer.status, 403);
+    let response = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(&scoped_key),
+        Some(json!({
+            "agentId":"research-agent",
+            "reason":"Machine-readable provider documentation review",
+            "observations":[{
+                "sourceModelId":"google/gemini-2.5-pro",
+                "modelId":"gemini-2.5-pro",
+                "provider":"google",
+                "metric":"price.input",
+                "value":0,
+                "confidence":0.95
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(response.status, 200, "{}", response.text);
+    assert_eq!(response.body["matched"], 1);
+    let source = response.body["source"].as_str().unwrap().to_string();
+    assert!(source.starts_with("agent:research-agent@"));
+    assert_ne!(source, "agent:research-agent");
+    let second_key = common::request(
+        &app.app,
+        "POST",
+        "/api/auth/api-key/create",
+        Some(&owner),
+        Some(json!({"name":"metadata-other","scopes":["metadata:write"]})),
+    )
+    .await;
+    assert_eq!(second_key.status, 200);
+    let second_response = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(second_key.body["key"].as_str().unwrap()),
+        Some(json!({
+            "agentId":"research-agent",
+            "reason":"Independent credential",
+            "observations":[{
+                "sourceModelId":"google/gemini-2.5-pro",
+                "modelId":"gemini-2.5-pro",
+                "provider":"google",
+                "metric":"price.input",
+                "value":0
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(second_response.status, 200);
+    assert_ne!(
+        second_response.body["source"].as_str().unwrap(),
+        source.as_str()
+    );
+    let versioned = common::request(
+        &app.app,
+        "POST",
+        "/api/metadata/observations",
+        Some(&scoped_key),
+        Some(json!({
+            "agentId":"research-agent",
+            "reason":"Versioned benchmark evidence",
+            "observations":[{
+                "sourceModelId":"google/gemini-2.5-pro",
+                "modelId":"gemini-2.5-pro",
+                "provider":"google",
+                "metric":"price.input",
+                "value":0,
+                "benchmarkVersion":"v2"
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(versioned.status, 200);
+    let matched_queue = common::get(&app.app, "/api/metadata/matches?status=matched").await;
+    let review_item = matched_queue.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["source"].as_str() == Some(source.as_str()))
+        .expect("matched agent identity");
+    let versions: Vec<_> = review_item["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|field| field["metric"] == "price.input")
+        .map(|field| field["benchmarkVersion"].as_str().unwrap().to_string())
+        .collect();
+    assert!(versions.contains(&String::new()));
+    assert!(versions.contains(&"v2".to_string()));
+    let sources_response = common::get(&app.app, "/api/metadata/sources").await;
+    assert_eq!(sources_response.status, 200);
+    assert!(sources_response
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["id"].as_str() == Some(source.as_str())
+            && row["attribution"] == "User or agent contribution"));
+
+    let conn = db().lock().await;
+    let (confidence, verified, original): (f64, bool, String) = conn
+        .query_row(
+            "SELECT confidence,verified,original_json FROM model_metadata_observations WHERE source=?1",
+            rusqlite::params![source],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap())),
+        )
+        .unwrap();
+    assert!(confidence <= 0.4);
+    assert!(!verified);
+    assert!(original.contains("research-agent"));
+    assert!(original.contains("Machine-readable provider documentation review"));
+    let source_enabled: bool = conn
+        .query_row(
+            "SELECT enabled FROM metadata_sources WHERE id=?1",
+            rusqlite::params![source],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(source_enabled);
+    let audit: String = conn
+        .query_row(
+            "SELECT decision FROM metadata_match_audit WHERE source=?1",
+            rusqlite::params![source],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(audit, "submitted");
+}
+
+#[tokio::test]
+async fn verified_agent_values_do_not_write_discarded_resubmissions_to_history() {
+    let _app = common::setup().await;
+    let source = "agent:verified-history";
+    let build = |value: i64| {
+        server::services::model_metadata::submissions::build_observation(
+            source,
+            "google/gemini-2.5-pro",
+            "gemini-2.5-pro",
+            Some("google"),
+            None,
+            "price.input",
+            &json!(value),
+            server::services::model_metadata::types::MetricScope::ProviderDeployment,
+            "history regression",
+            "verified-history",
+            0.4,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let mut conn = db().lock().await;
+    server::services::model_metadata::submissions::ensure_source(&conn, source).unwrap();
+    persistence::ingest(&mut conn, source, &[build(1)]).unwrap();
+    conn.execute(
+        "UPDATE model_metadata_observations SET verified=1 WHERE source=?1",
+        [source],
+    )
+    .unwrap();
+    let result = persistence::ingest(&mut conn, source, &[build(2)]).unwrap();
+    assert_eq!(result.changed, 0);
+    let (stored, history_count): (String, i64) = conn
+        .query_row(
+            "SELECT o.value_json,(SELECT COUNT(*) FROM model_metric_history h WHERE h.source=o.source AND h.metric=o.metric) FROM model_metadata_observations o WHERE o.source=?1",
+            [source],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(stored.contains(r#""value":1"#));
+    assert_eq!(history_count, 1);
+}
+
+#[tokio::test]
+async fn conflicting_enabled_sources_are_queued_without_automatic_resolution() {
+    let _app = common::setup().await;
+    let id = model_id().await;
+    let mut conn = db().lock().await;
+    persistence::ingest(&mut conn, "litellm", &fixture("litellm")).unwrap();
+    persistence::ingest(&mut conn, "models-dev", &fixture("models-dev")).unwrap();
+
+    let queued = server::services::model_metadata::conflicts::detect_conflicts(&conn, 0).unwrap();
+    assert!(queued > 0);
+    let (decision, status): (String, String) = conn
+        .query_row(
+            "SELECT d.decision,o.match_status FROM metadata_match_decisions d JOIN model_metadata_observations o ON o.source=d.source AND o.source_model_id=d.source_model_id WHERE d.source='litellm' LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(decision, "ambiguous");
+    assert_eq!(status, "matched");
+    let audit_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM metadata_match_audit WHERE decision='ambiguous'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(audit_count > 0);
+
+    let metrics = persistence::metrics_for(&conn, id).unwrap();
+    let price = metrics
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["metric"] == "price.input")
+        .unwrap();
+    assert_eq!(price["source"], "models-dev");
+    assert_eq!(price["conflict"], true);
+    drop(conn);
+
+    let queue = common::get(&_app.app, "/api/metadata/matches?status=ambiguous").await;
+    assert_eq!(queue.status, 200, "{}", queue.text);
+    assert!(queue.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["source"] == "litellm"));
+}
+
+#[test]
+fn machine_readable_catalog_sources_are_enabled_by_default_and_hf_remains_opt_in() {
+    let definitions: std::collections::HashMap<_, _> = sources::registry()
+        .into_iter()
+        .map(|source| {
+            let definition = source.definition();
+            (definition.id, definition.default_enabled)
+        })
+        .collect();
+    assert_eq!(definitions.get("openrouter"), Some(&true));
+    assert_eq!(definitions.get("litellm"), Some(&true));
+    assert_eq!(definitions.get("huggingface"), Some(&false));
+}
+
+#[tokio::test]
+async fn model_request_without_fields_creates_pending_identity_evidence() {
+    let app = common::setup().await;
+    let response = common::post_json(
+        &app.app,
+        "/api/models/requests",
+        &app.api_key,
+        json!({"modelId":"new-model-candidate","reason":"Please evaluate this model"}),
+    )
+    .await;
+    assert_eq!(response.status, 200, "{}", response.text);
+    let (metric, status): (String, String) = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT metric,match_status FROM model_metadata_observations WHERE source='model-requests' AND source_model_id='canonical:new-model-candidate'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(metric, "identity.name");
+    assert_eq!(status, "unmatched");
+    let decision: String = db()
+        .lock()
+        .await
+        .query_row(
+            "SELECT decision FROM metadata_match_decisions WHERE source='model-requests' AND source_model_id='canonical:new-model-candidate'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(decision, "pending");
+}

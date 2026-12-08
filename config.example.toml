@@ -39,6 +39,11 @@ v1_media_max_body_bytes = 67108864
 # Upstream media calls in flight at once.
 max_concurrency = 16
 
+[metadata]
+# Numeric cross-source metadata differences within this percentage are not
+# queued as review conflicts (default 0 = exact numeric comparison).
+conflict_numeric_tolerance_percent = 0
+
 [sources]
 # Public Hugging Face repository ids for metadata lookups (at most 20 used).
 huggingface_metadata_repos = []

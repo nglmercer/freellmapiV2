@@ -1,4 +1,4 @@
-use super::{persistence, sources, types::*};
+use super::{conflicts, persistence, sources, types::*};
 use crate::db::connection::db;
 use futures::{stream, FutureExt, StreamExt};
 use rusqlite::params;
@@ -153,6 +153,14 @@ async fn refresh_source(source: Box<dyn ModelMetadataSource>, force: bool) -> Sy
     }
     result.duration_ms = timer.elapsed().as_millis() as u64;
     let _=conn.execute("INSERT INTO metadata_sync_runs(source,started_at,completed_at,status,summary_json) VALUES(?1,?2,?3,?4,?5)",params![def.id,started.to_rfc3339(),chrono::Utc::now().to_rfc3339(),result.status,serde_json::to_string(&result).unwrap_or_default()]);
+    if result.status == "fetched" {
+        let tolerance = crate::config::get()
+            .metadata
+            .conflict_numeric_tolerance_percent;
+        if let Err(error) = conflicts::detect_conflicts(&conn, tolerance) {
+            tracing::error!(source = def.id, %error, "metadata conflict detection failed");
+        }
+    }
     result
 }
 pub fn start_scheduler() {

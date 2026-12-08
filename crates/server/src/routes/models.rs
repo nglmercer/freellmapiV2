@@ -8,9 +8,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rusqlite::types::Value as SqlValue;
+use rusqlite::OptionalExtension;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::db::connection::db;
+use crate::error::ApiError;
 use crate::routes::ranking_json;
 use crate::services::model_sync::sync_models;
 use crate::services::pricing::{calculate_cost, get_all_pricing};
@@ -21,6 +24,7 @@ pub fn router() -> axum::Router {
     use axum::routing::{get, post};
     axum::Router::new()
         .route("/", get(list_models))
+        .route("/requests", post(submit_model_request))
         .route("/search", get(search_models))
         .route("/compare", get(crate::routes::metadata::compare))
         .route("/{id}/metadata", get(crate::routes::metadata::detail))
@@ -42,6 +46,136 @@ pub fn router() -> axum::Router {
         .route("/disable-all", post(disable_all))
         .route("/enable-all", post(enable_all))
         .route("/enable-free", post(enable_free))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ModelRequestBody {
+    model_id: String,
+    provider: Option<String>,
+    fields: Option<serde_json::Map<String, Value>>,
+    reason: String,
+    submitter: Option<String>,
+}
+
+/// `POST /requests` — submit model metadata corrections/additions as pending
+/// unverified evidence for the existing metadata match review queue.
+async fn submit_model_request(Json(body): Json<ModelRequestBody>) -> Result<Json<Value>, ApiError> {
+    use crate::services::model_metadata::{submissions, types::MetricScope};
+
+    let model_id = body.model_id.trim();
+    let reason = body.reason.trim();
+    let provider = body
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let submitter = body
+        .submitter
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("dashboard-user");
+    if model_id.is_empty() || model_id.len() > 512 {
+        return Err(ApiError::new(400, "modelId must be 1..512 characters"));
+    }
+    if provider.is_some_and(|p| {
+        p.len() > 128
+            || !p.chars().enumerate().all(|(i, c)| {
+                c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || (i > 0 && matches!(c, '-' | '_' | '.'))
+            })
+    }) {
+        return Err(ApiError::new(
+            400,
+            "provider must be a lowercase alphanumeric id, with optional '-', '_' or '.'",
+        ));
+    }
+    if reason.is_empty() || reason.len() > 1000 {
+        return Err(ApiError::new(400, "reason must be 1..1000 characters"));
+    }
+    if submitter.len() > 128 {
+        return Err(ApiError::new(
+            400,
+            "submitter must be at most 128 characters",
+        ));
+    }
+
+    let source = submissions::MODEL_REQUEST_SOURCE;
+    let source_model_id = provider
+        .map(|p| format!("{p}/{model_id}"))
+        .unwrap_or_else(|| format!("canonical:{model_id}"));
+    let observations = match body.fields.as_ref().filter(|f| !f.is_empty()) {
+        Some(fields) => submissions::observations_from_fields(
+            source,
+            &source_model_id,
+            model_id,
+            provider,
+            fields,
+            reason,
+            submitter,
+        )
+        .map_err(|e| ApiError::new(400, e))?,
+        None => vec![submissions::build_observation(
+            source,
+            &source_model_id,
+            model_id,
+            provider,
+            None,
+            "identity.name",
+            &Value::String(model_id.to_string()),
+            if provider.is_some() {
+                MetricScope::ProviderDeployment
+            } else {
+                MetricScope::CanonicalModel
+            },
+            reason,
+            submitter,
+            submissions::MAX_CONFIDENCE,
+            None,
+            None,
+        )
+        .map_err(|e| ApiError::new(400, e))?],
+    };
+
+    let mut conn = db().lock().await;
+    let tx = conn
+        .transaction()
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    submissions::ensure_source(&tx, source)
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT decision FROM metadata_match_decisions WHERE source=?1 AND source_model_id=?2",
+            rusqlite::params![source, source_model_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    if matches!(existing.as_deref(), Some("matched" | "rejected")) {
+        return Err(ApiError::new(
+            409,
+            "This model request identity has already been resolved",
+        ));
+    }
+    for observation in &observations {
+        submissions::insert_pending_observation(&tx, observation)
+            .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    }
+    submissions::upsert_review_decision(&tx, source, &source_model_id, "pending", reason)
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    submissions::record_submission_audit(&tx, source, &source_model_id, reason)
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    tx.commit()
+        .map_err(|_| ApiError::new(500, "Metadata database operation failed"))?;
+    Ok(Json(json!({
+        "ok": true,
+        "source": source,
+        "sourceModelId": source_model_id,
+        "observations": observations.len(),
+        "status": "unmatched"
+    })))
 }
 
 // ─────────────────────────────────────────────────────────────────────

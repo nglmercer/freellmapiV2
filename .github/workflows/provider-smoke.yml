@@ -8,15 +8,15 @@ on:
 jobs:
   getmodels-network:
     name: getmodelsapi network provider tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       GETMODELS_NETWORK_TESTS: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Run provider smoke tests
         run: cargo test -p getmodelsapi --test getmodels -- --nocapture

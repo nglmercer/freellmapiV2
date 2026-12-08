@@ -78,6 +78,15 @@ pub struct GetModelsOptions {
     pub offset: Option<usize>,
 }
 
+/// Aggregate model catalog plus the providers whose fetches completed before
+/// the per-provider timeout. Consumers that remove stale local rows must not
+/// treat a timed-out provider as an authoritative empty catalog.
+#[derive(Debug, Clone, Default)]
+pub struct GetModelsOutcome {
+    pub models: Vec<Model>,
+    pub completed_providers: Vec<String>,
+}
+
 /// Subset of `GetModelsOptions` used as filter params per provider fetch.
 ///
 /// Used to build the exact `JSON.stringify`-compatible cache keys.
