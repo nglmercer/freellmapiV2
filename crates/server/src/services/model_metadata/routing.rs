@@ -276,18 +276,14 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         )
         .and_then(|m| m.pointer("/value/value"))
         .and_then(Value::as_bool);
-        let catalog_feature = match capability.as_str() {
-            "audio_input" => "audio",
-            "video_input" => "video",
-            other => other,
-        };
         // Discovery catalogs are machine-readable provider evidence too. They
         // can satisfy a missing metadata observation, but an explicit false
-        // metadata value remains authoritative for the deployment.
+        // metadata value remains authoritative for the deployment. Only exact
+        // capability names are accepted: legacy modality labels such as
+        // `audio`/`video` do not distinguish input support from output or a
+        // different endpoint.
         let catalog_support = metadata_support.is_none()
-            && catalog_features
-                .iter()
-                .any(|feature| feature == catalog_feature);
+            && catalog_features.iter().any(|feature| feature == capability);
         if metadata_support != Some(true) && !catalog_support {
             reasons.push(format!("capability:{capability}:unsupportedOrUnknown"));
         }
