@@ -4,7 +4,6 @@ use super::ScraperResult;
 use crate::types::{Model, ProviderConfig};
 use crate::utils::http::{get_json, get_text, HttpConfig};
 use regex::Regex;
-use scraper::{Html, Selector};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -16,6 +15,7 @@ struct CardData {
     raw_id: String,
     name: String,
     description: Option<String>,
+    context_window: i64,
 }
 
 fn strip_first(s: &str, pat: &str) -> String {
@@ -48,59 +48,68 @@ fn regex_replace(s: &str, pat: &str, to: &str) -> String {
     }
 }
 
-// Layout 1: `.gemini-model-grid-compact .gemini-model-row`
-// Layout 2: `.gemini-centered-model-grid .gemini-card-centered`
-fn extract_cards(doc: &Html) -> Vec<CardData> {
+fn template_attrs(raw: &str) -> HashMap<String, String> {
+    Regex::new(r#"([A-Za-z_-]+)="([^"]*)""#)
+        .unwrap()
+        .captures_iter(raw)
+        .map(|caps| (caps[1].to_string(), caps[2].to_string()))
+        .collect()
+}
+
+/// Extract cards from the documentation's machine-readable Markdown source.
+/// The page itself is now a JavaScript application, but Google exposes the
+/// same content at `docs/models.md` explicitly for coding agents.
+fn extract_cards(markdown: &str) -> Vec<CardData> {
     let mut cards: Vec<CardData> = Vec::new();
 
-    for card in
-        doc.select(&Selector::parse(".gemini-model-grid-compact .gemini-model-row").unwrap())
-    {
-        let heading = card
-            .select(&Selector::parse("h3[id*=\"gemini\"]").unwrap())
-            .next();
-        let raw_id = heading.and_then(|h| h.attr("id")).map(|s| s.to_string());
-        if let Some(raw_id) = raw_id {
-            let name = heading
-                .map(|h| h.text().collect::<String>())
-                .unwrap_or_default();
-            let desc = card
-                .select(&Selector::parse(".gemini-model-desc").unwrap())
-                .next()
-                .map(|d| d.text().collect::<String>().trim().to_string())
-                .filter(|s| !s.is_empty());
-            cards.push(CardData {
-                id: normalize_id(&raw_id),
-                raw_id,
-                name: name.trim().to_string(),
-                description: desc,
-            });
-        }
+    // Current-generation detailed cards carry inline model specs.
+    let detailed =
+        Regex::new(r#"(?s)\{% card\s+([^%]*variant="model-card"[^%]*)%\}(.*?)\{% /card %\}"#)
+            .unwrap();
+    for caps in detailed.captures_iter(markdown) {
+        let attrs = template_attrs(&caps[1]);
+        let body = &caps[2];
+        let Some(id) = Regex::new(r"\*Model code\* \*\*([^*]+)\*\*")
+            .unwrap()
+            .captures(body)
+            .map(|caps| caps[1].trim().to_string())
+        else {
+            continue;
+        };
+        let name = attrs.get("title").cloned().unwrap_or_else(|| id.clone());
+        cards.push(CardData {
+            raw_id: id.clone(),
+            id: normalize_id(&id),
+            name,
+            description: attrs.get("description").cloned(),
+            context_window: parse_context_window(body),
+        });
     }
 
-    for card in
-        doc.select(&Selector::parse(".gemini-centered-model-grid .gemini-card-centered").unwrap())
-    {
-        let heading = card
-            .select(&Selector::parse("h3[id*=\"gemini\"]").unwrap())
-            .next();
-        let raw_id = heading.and_then(|h| h.attr("id")).map(|s| s.to_string());
-        if let Some(raw_id) = raw_id {
-            let name = heading
-                .map(|h| h.text().collect::<String>())
-                .unwrap_or_default();
-            let desc = card
-                .select(&Selector::parse(".description-centered").unwrap())
-                .next()
-                .map(|d| d.text().collect::<String>().trim().to_string())
-                .filter(|s| !s.is_empty());
-            cards.push(CardData {
-                id: normalize_id(&raw_id),
-                raw_id,
-                name: name.trim().to_string(),
-                description: desc,
-            });
-        }
+    // Previous-generation cards are self-closing and carry the model slug in
+    // their documentation href. Context is enriched from OpenRouter below.
+    let compact = Regex::new(r#"(?s)\{% card\s+([^%]*variant="model"[^%]*?)\s*/%\}"#).unwrap();
+    for caps in compact.captures_iter(markdown) {
+        let attrs = template_attrs(&caps[1]);
+        let Some(raw_id) = attrs
+            .get("href")
+            .and_then(|href| href.rsplit('/').next())
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let name = attrs
+            .get("title")
+            .cloned()
+            .unwrap_or_else(|| raw_id.clone());
+        cards.push(CardData {
+            id: normalize_id(&raw_id),
+            raw_id,
+            name,
+            description: attrs.get("description").cloned(),
+            context_window: 0,
+        });
     }
 
     cards
@@ -237,7 +246,7 @@ async fn get_context_from_openrouter() -> HashMap<String, i64> {
 
 async fn scrape_google_page() -> Result<Vec<Model>, String> {
     let resp = get_text(
-        "https://ai.google.dev/gemini-api/docs/models",
+        "https://aistudio.google.com/docs/models.md",
         &HttpConfig {
             headers: vec![
                 ("User-Agent".into(), "Mozilla/5.0 GetModels".into()),
@@ -251,8 +260,7 @@ async fn scrape_google_page() -> Result<Vec<Model>, String> {
     .map_err(|e| e.to_string())?;
 
     let ctx_map = get_context_from_openrouter().await;
-    let doc = Html::parse_document(&resp);
-    let cards = extract_cards(&doc);
+    let cards = extract_cards(&resp);
     let mut seen: HashSet<String> = HashSet::new();
     let mut models: Vec<Model> = Vec::new();
 
@@ -262,7 +270,11 @@ async fn scrape_google_page() -> Result<Vec<Model>, String> {
         }
         seen.insert(c.id.clone());
 
-        let scraped_ctx = parse_context_window(c.description.as_deref().unwrap_or(""));
+        let scraped_ctx = if c.context_window > 0 {
+            c.context_window
+        } else {
+            parse_context_window(c.description.as_deref().unwrap_or(""))
+        };
         let or_ctx = ctx_map
             .get(&normalize_for_match(&c.id))
             .copied()
@@ -282,7 +294,7 @@ async fn scrape_google_page() -> Result<Vec<Model>, String> {
             ),
             pricing: None,
             url: Some(format!(
-                "https://ai.google.dev/gemini-api/docs/models#{}",
+                "https://aistudio.google.com/docs/models.md#{}",
                 c.raw_id
             )),
             description: c
@@ -372,7 +384,7 @@ pub async fn scrape_google(config: ProviderConfig) -> ScraperResult {
                             .unwrap_or(DEFAULT_CONTEXT),
                         supported_features: features_from_methods(m, full_name),
                         pricing: None,
-                        url: Some(format!("https://ai.google.dev/gemini-api/docs/models#{id}")),
+                        url: Some(format!("https://aistudio.google.com/docs/models.md#{id}")),
                         description: m
                             .get("description")
                             .and_then(|v| v.as_str())
