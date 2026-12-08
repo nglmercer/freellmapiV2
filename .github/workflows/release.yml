@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          stage="dist/freellmapi-linux-x86_64"
+          stage="$RUNNER_TEMP/freellmapi-linux-x86_64"
           rm -rf "$stage"
           mkdir -p "$stage/client"
           cp target/release/server "$stage/freellmapi"
@@ -53,7 +53,7 @@ jobs:
           cp target/release/freellmapi-tray "$stage/freellmapi-tray"
           cp -R client/dist "$stage/client/dist"
           cp config.example.toml README.md LICENSE "$stage/"
-          printf '%s\n'             '# FreeLLMAPI portable server'             ''             'Run `./freellmapi` from this directory and open http://127.0.0.1:3001.'             'The dashboard, server configuration, and SQLite database live beside the binary.'             '`freellmapi-cli` is a small OpenAI-compatible client.'             '`freellmapi-tray` is the optional desktop tray launcher.'             > "$stage/README-release.md"
+          printf '%s\n'             '# FreeLLMAPI portable server'             ''             'Run `./freellmapi` from this directory and open http://127.0.0.1:3001.'             'The dashboard, server configuration, and SQLite database live beside the binary.'             '`freellmapi-cli` is a small OpenAI-compatible client.'             '`freellmapi-tray` is the optional desktop tray launcher.'             'Install the OpenSSL 3 runtime libraries if your distribution does not include them.'             > "$stage/README-release.md"
           mkdir -p dist
           archive="$(realpath dist)/freellmapi-linux-x86_64.tar.gz"
           tar -C "$stage" -czf "$archive" .
@@ -63,7 +63,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          stage="$(realpath dist/freellmapi-linux-x86_64)"
+          extract="$RUNNER_TEMP/freellmapi-linux-extract"
+          rm -rf "$extract"
+          mkdir -p "$extract"
+          tar -xzf dist/freellmapi-linux-x86_64.tar.gz -C "$extract"
+          stage="$(realpath "$extract")"
           work="$(mktemp -d)"
           printf '%s\n'             '[server]'             'port = 38131'             'bind_address = "127.0.0.1"'             ''             '[database]'             "path = \"$work/freeapi.db\""             > "$work/config.toml"
           (
@@ -121,7 +125,7 @@ jobs:
       - name: Package Windows archive
         shell: pwsh
         run: |
-          $stage = "dist/freellmapi-windows-x86_64"
+          $stage = Join-Path $env:RUNNER_TEMP "freellmapi-windows-x86_64"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Force "$stage/client" | Out-Null
           Copy-Item target/release/server.exe "$stage/freellmapi.exe"
@@ -141,11 +145,15 @@ jobs:
           $archive = "dist/freellmapi-windows-x86_64.zip"
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
           "$hash  freellmapi-windows-x86_64.zip" | Set-Content "dist/freellmapi-windows-x86_64.zip.sha256" -Encoding ascii
+          Remove-Item $stage -Recurse -Force
 
       - name: Smoke test packaged server
         shell: pwsh
         run: |
-          $stage = (Resolve-Path "dist/freellmapi-windows-x86_64").Path
+          $extract = Join-Path $env:RUNNER_TEMP "freellmapi-windows-extract"
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
+          Expand-Archive -Path "dist/freellmapi-windows-x86_64.zip" -DestinationPath $extract -Force
+          $stage = (Resolve-Path $extract).Path
           $work = Join-Path $env:RUNNER_TEMP "freellmapi-smoke"
           if (Test-Path $work) { Remove-Item $work -Recurse -Force }
           New-Item -ItemType Directory -Force $work | Out-Null
