@@ -158,7 +158,7 @@ export function AddKeysStep({
           className="w-full"
           disabled={!platform || (!isAnonymous && !apiKey) || (needsAccountId && !accountId) || addKey.isPending}
         >
-          {addKey.isPending ? t('setup.addKeys.adding') : isAnonymous ? t('setup.addKeys.enableProvider') : t('setup.addKeys.keyLabel')}
+          {addKey.isPending ? t('setup.addKeys.adding') : isAnonymous ? t('setup.addKeys.enableProvider') : t('setup.addKeys.addKey')}
         </Button>
       </form>
 
@@ -200,7 +200,7 @@ export function AddKeysStep({
 
       {addedKeys.length === 0 && (
         <p className="text-xs text-muted-foreground text-center mt-3">
-          <Trans i18nKey="setup.addKeys.helpContinue" action={<button type="button" className="text-primary underline underline-offset-2" onClick={onNext}>{t('setup.addKeys.skipForNow')}</button>} />
+          <Trans i18nKey="setup.addKeys.helpContinue" components={{ action: <button type="button" className="text-primary underline underline-offset-2" onClick={onNext} /> }} />
         </p>
       )}
     </div>

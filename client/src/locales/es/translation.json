@@ -69,8 +69,9 @@
       "back": "Atrás",
       "continue": "Continuar",
       "skipForNow": "omitir por ahora",
-      "helpContinue": "Añade al menos una clave de proveedor para continuar, o {{action}}",
-      "anonymousWorks": "funciona sin una clave API. Haz clic en \"Añadir\" para habilitarlo."
+      "helpContinue": "Añade al menos una clave de proveedor para continuar, o <action>omitir por ahora</action>",
+      "anonymousWorks": "funciona sin una clave API. Haz clic en \"Añadir\" para habilitarlo.",
+      "addKey": "Añadir clave"
     },
     "unifiedKey": {
       "title": "Tu clave API unificada",
