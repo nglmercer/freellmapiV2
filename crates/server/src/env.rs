@@ -20,26 +20,44 @@ pub fn project_root() -> PathBuf {
         return root;
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut cur: Option<&Path> = Some(cwd.as_path());
-    while let Some(dir) = cur {
-        candidates.push(dir.to_path_buf());
-        cur = dir.parent();
-    }
-    // First ancestor with the client and legacy data directories, or a
-    // workspace Cargo.toml, wins. Fall back to CWD.
-    let root = candidates
-        .into_iter()
-        .find(|dir| {
-            (dir.join("client").is_dir() && dir.join("server/data").is_dir())
-                || dir.join("Cargo.toml").exists()
-                    && std::fs::read_to_string(dir.join("Cargo.toml"))
-                        .map(|s| s.contains("[workspace]"))
-                        .unwrap_or(false)
-        })
-        .unwrap_or(cwd);
+    let executable = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|dir| dir.to_path_buf()));
+    let root = find_project_root(&cwd, executable.as_deref());
     let _ = PROJECT_ROOT.set(root.clone());
     root
+}
+
+fn ancestors(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors()
+}
+
+fn is_project_root(dir: &Path) -> bool {
+    (dir.join("client").is_dir() && dir.join("server/data").is_dir())
+        // Release archives contain the dashboard beside the server binary but
+        // intentionally omit the Rust workspace files.
+        || dir.join("client/dist/index.html").is_file()
+        || dir.join("Cargo.toml").exists()
+            && std::fs::read_to_string(dir.join("Cargo.toml"))
+                .map(|s| s.contains("[workspace]"))
+                .unwrap_or(false)
+}
+
+fn find_project_root(cwd: &Path, executable_dir: Option<&Path>) -> PathBuf {
+    let mut candidates: Vec<&Path> = ancestors(cwd).collect();
+    if let Some(executable_dir) = executable_dir {
+        for dir in ancestors(executable_dir) {
+            if !candidates.iter().any(|seen| *seen == dir) {
+                candidates.push(dir);
+            }
+        }
+    }
+    candidates
+        .iter()
+        .copied()
+        .find(|dir| is_project_root(dir))
+        .unwrap_or(cwd)
+        .to_path_buf()
 }
 
 /// Overrides the root — used by tests to work in temp directories.
@@ -53,5 +71,26 @@ pub fn env_string(key: &str) -> Option<String> {
     match std::env::var(key) {
         Ok(v) if !v.is_empty() => Some(v),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn executable_release_layout_is_a_project_root() {
+        let unique = format!("freellmapi-env-test-{}", std::process::id());
+        let root = std::env::temp_dir().join(unique);
+        let dist = root.join("client/dist");
+        let bin = root.join("bin");
+        let outside = std::env::temp_dir();
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(dist.join("index.html"), "").unwrap();
+
+        assert_eq!(find_project_root(&outside, Some(&bin)), root);
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }
