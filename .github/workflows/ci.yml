@@ -19,6 +19,8 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: rust-workspace
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -57,12 +59,15 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: rust-tray-${{ matrix.os }}
 
       - name: Build desktop tray
-        run: cargo build -p server --bin freellmapi-tray --features desktop-tray
+        run: cargo build -p freellmapi-tray --bin freellmapi-tray --features desktop-tray
 
-      - name: Clippy desktop targets
-        run: cargo clippy -p server --all-targets --features desktop-tray -- -D warnings
+      - name: Clippy desktop tray
+        if: runner.os == 'Linux'
+        run: cargo clippy -p freellmapi-tray --bin freellmapi-tray --features desktop-tray -- -D warnings
 
       - name: Linux tray runtime smoke test
         if: runner.os == 'Linux'

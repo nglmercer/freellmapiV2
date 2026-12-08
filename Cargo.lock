@@ -1154,6 +1154,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "freellmapi-env"
+version = "0.1.0"
+
+[[package]]
+name = "freellmapi-tray"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "freellmapi-env",
+ "gtk",
+ "hex",
+ "libc",
+ "open",
+ "rand 0.9.5",
+ "toml",
+ "tray-icon",
+ "winit",
+]
+
+[[package]]
 name = "futf"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3829,13 +3849,10 @@ dependencies = [
  "better-auth",
  "chrono",
  "clap",
- "dirs",
+ "freellmapi-env",
  "futures",
  "getmodelsapi",
- "gtk",
  "hex",
- "libc",
- "open",
  "openssl-sys",
  "rand 0.9.5",
  "regex",
@@ -3851,8 +3868,6 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
- "tray-icon",
- "winit",
 ]
 
 [[package]]

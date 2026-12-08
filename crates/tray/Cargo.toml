@@ -1,0 +1,39 @@
+[package]
+name = "freellmapi-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native tray launcher for the FreeLLMAPI local server"
+
+[[bin]]
+name = "freellmapi-tray"
+path = "src/bin/freellmapi_tray.rs"
+required-features = ["desktop-tray"]
+
+[features]
+desktop-tray = [
+    "dep:dirs",
+    "dep:gtk",
+    "dep:hex",
+    "dep:libc",
+    "dep:open",
+    "dep:rand",
+    "dep:toml",
+    "dep:tray-icon",
+    "dep:winit",
+]
+
+[dependencies]
+freellmapi-env = { path = "../env", version = "0.1.0" }
+dirs = { version = "6", optional = true }
+hex = { workspace = true, optional = true }
+libc = { version = "0.2", optional = true }
+open = { version = "5.4", optional = true }
+rand = { workspace = true, optional = true }
+toml = { version = "0.8", optional = true }
+tray-icon = { version = "0.24.2", optional = true }
+winit = { version = "0.30", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }

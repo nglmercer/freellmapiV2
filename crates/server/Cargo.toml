@@ -11,22 +11,8 @@ default-run = "server"
 name = "freellmapi-cli"
 path = "src/bin/freellmapi_cli.rs"
 
-[[bin]]
-name = "freellmapi-tray"
-path = "src/bin/freellmapi_tray.rs"
-required-features = ["desktop-tray"]
-
-[features]
-desktop-tray = [
-    "dep:dirs",
-    "dep:gtk",
-    "dep:libc",
-    "dep:open",
-    "dep:tray-icon",
-    "dep:winit",
-]
-
 [dependencies]
+freellmapi-env = { path = "../env", version = "0.1.0" }
 getmodelsapi = { path = "../getmodelsapi", version = "0.1.0" }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -54,19 +40,11 @@ async-stream = "0.3"
 toml = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 base64 = "0.22"
-dirs = { version = "6", optional = true }
-libc = { version = "0.2", optional = true }
-open = { version = "5.4", optional = true }
-tray-icon = { version = "0.24.2", optional = true }
-winit = { version = "0.30", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # webauthn-rs uses openssl for attestation cryptography; vendor it on Windows
 # because GitHub runners do not provide OpenSSL headers/libraries.
 openssl-sys = { version = "0.9", features = ["vendored"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = { version = "0.18", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

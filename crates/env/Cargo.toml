@@ -1,0 +1,9 @@
+[package]
+name = "freellmapi-env"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared FreeLLMAPI runtime path discovery"
+
+[dependencies]
