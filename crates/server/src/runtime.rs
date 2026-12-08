@@ -249,11 +249,24 @@ fn spawn_background_tasks(mut shutdown: watch::Receiver<bool>) -> JoinHandle<()>
                     {
                         return;
                     }
-                    let _ = crate::services::model_metadata::refresh::refresh_with_shutdown(
-                        false,
-                        metadata_shutdown,
-                    )
-                    .await;
+                    let metadata_results =
+                        crate::services::model_metadata::refresh::refresh_with_shutdown(
+                            false,
+                            metadata_shutdown,
+                        )
+                        .await;
+                    tracing::info!(
+                        "[ModelMetadata] Initial refresh done: {} sources, {} fetched, {} errors",
+                        metadata_results.len(),
+                        metadata_results
+                            .iter()
+                            .filter(|result| result.status == "fetched")
+                            .count(),
+                        metadata_results
+                            .iter()
+                            .filter(|result| result.error.is_some())
+                            .count(),
+                    );
                 }
             );
         });
