@@ -185,6 +185,7 @@ fn is_generate_content_chat(card: &CardData) -> bool {
         "music generation",
         "computer use",
         "decisions api",
+        "shut down",
     ];
     if incompatible_text.iter().any(|needle| text.contains(needle)) {
         return false;
@@ -590,6 +591,11 @@ mod tests {
 
   * [Nano Banana Pro](/docs/models/gemini-3-pro-image)
   * `gemini-3-pro-image`
+
+  ---
+
+  * [Gemini 2.0 Flash](/docs/models/gemini-2.0-flash) (Shut down)
+  * `gemini-2.0-flash`
 {% /table %}
 "##;
         let cards: Vec<_> = extract_cards(markdown)
@@ -601,6 +607,7 @@ mod tests {
         assert!(ids.contains(&"gemini-3.1-pro-preview"));
         assert!(!ids.contains(&"gemini-3.1-flash-live-preview"));
         assert!(!ids.contains(&"gemini-3-pro-image"));
+        assert!(!ids.contains(&"gemini-2.0-flash"));
     }
 
     #[test]
