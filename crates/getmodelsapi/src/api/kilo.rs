@@ -30,6 +30,12 @@ fn parse_features(m: &serde_json::Value) -> Vec<String> {
     if inputs.iter().any(|s| s == "audio") {
         features.push("audio".into());
     }
+    if m.get("supported_parameters")
+        .and_then(|v| v.as_array())
+        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("tools")))
+    {
+        features.push("tools".into());
+    }
     if features.is_empty() {
         features.push("chat".into());
     }
@@ -140,6 +146,7 @@ mod tests {
                 "name":"Auto Free",
                 "description":"free router",
                 "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "supported_parameters":["tools"],
                 "pricing":{"prompt":"0","completion":"0"},
                 "context_length":256000,
                 "isFree":true,
@@ -159,6 +166,7 @@ mod tests {
         assert_eq!(parsed[0].id, "kilo-auto/free");
         assert_eq!(parsed[0].free_tier, Some(true));
         assert_eq!(parsed[0].context_window, 256000);
+        assert!(parsed[0].supported_features.contains(&"tools".to_string()));
         assert_eq!(
             parsed[1].pricing,
             Some(crate::types::Pricing {

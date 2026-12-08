@@ -172,15 +172,16 @@ fn normalized(n: Option<f64>, scale: f64) -> Option<f64> {
         .map(|n| n / (n + scale))
 }
 pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Result<Decision> {
-    let (platform, model, enabled, free, context, source): (
+    let (platform, model, enabled, free, context, source, supported_features): (
         String,
         String,
         bool,
         bool,
         Option<i64>,
         String,
+        Option<String>,
     ) = conn.query_row(
-        "SELECT platform,model_id,enabled,free_tier,context_window,source FROM models WHERE id=?1",
+        "SELECT platform,model_id,enabled,free_tier,context_window,source,supported_features FROM models WHERE id=?1",
         [id],
         |r| {
             Ok((
@@ -190,9 +191,14 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
+                r.get(6)?,
             ))
         },
     )?;
+    let catalog_features: Vec<String> = supported_features
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
     let metrics = persistence::metrics_for(conn, id)?;
     let mut reasons = Vec::new();
     let strategy = p
@@ -263,15 +269,26 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         reasons.push("providerNotAllowed".into());
     }
     for capability in &p.required_capabilities {
-        if metric(
+        let metadata_support = metric(
             &metrics,
             &format!("capability.{capability}"),
             "providerDeployment",
         )
         .and_then(|m| m.pointer("/value/value"))
-        .and_then(Value::as_bool)
-            != Some(true)
-        {
+        .and_then(Value::as_bool);
+        let catalog_feature = match capability.as_str() {
+            "audio_input" => "audio",
+            "video_input" => "video",
+            other => other,
+        };
+        // Discovery catalogs are machine-readable provider evidence too. They
+        // can satisfy a missing metadata observation, but an explicit false
+        // metadata value remains authoritative for the deployment.
+        let catalog_support = metadata_support.is_none()
+            && catalog_features
+                .iter()
+                .any(|feature| feature == catalog_feature);
+        if metadata_support != Some(true) && !catalog_support {
             reasons.push(format!("capability:{capability}:unsupportedOrUnknown"));
         }
     }

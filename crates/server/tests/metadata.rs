@@ -397,7 +397,7 @@ async fn explicit_model_policy_allows_unknown_context_while_auto_policy_rejects_
     let _app = common::setup().await;
     let conn = db().lock().await;
     conn.execute(
-        "INSERT INTO models(platform,model_id,display_name,intelligence_rank,speed_rank,context_window,free_tier,enabled,source) VALUES('pollinations','unknown-context-model','Unknown Context',99,99,NULL,1,1,'getmodelsapi')",
+        "INSERT INTO models(platform,model_id,display_name,intelligence_rank,speed_rank,context_window,free_tier,enabled,source,supported_features) VALUES('pollinations','unknown-context-model','Unknown Context',99,99,NULL,1,1,'getmodelsapi','[\"chat\",\"tools\"]')",
         [],
     )
     .unwrap();
@@ -417,6 +417,7 @@ async fn explicit_model_policy_allows_unknown_context_while_auto_policy_rejects_
     let automatic = RoutingPolicy {
         input_tokens: 100,
         output_tokens: 10,
+        required_capabilities: vec!["tools".into()],
         ..Default::default()
     };
     let automatic_decision = routing::evaluate(&conn, id, &automatic).unwrap();

@@ -48,13 +48,19 @@ pub(crate) fn parse_models(value: &serde_json::Value) -> Vec<Model> {
                 .get("tier")
                 .and_then(|v| v.as_str())
                 .map(|tier| tier == "anonymous");
+            let mut supported_features = features(&inputs, &outputs);
+            if m.get("tools").and_then(|v| v.as_bool()) == Some(true)
+                && !supported_features.iter().any(|feature| feature == "tools")
+            {
+                supported_features.push("tools".into());
+            }
             Some(Model {
                 name: id.clone(),
                 id,
                 provider: "pollinations".into(),
                 gateway: None,
                 context_window: 0,
-                supported_features: features(&inputs, &outputs),
+                supported_features,
                 pricing: None,
                 url: None,
                 description: m
@@ -112,11 +118,12 @@ mod tests {
     #[test]
     fn parses_anonymous_tier() {
         let models = parse_models(&json!([
-            {"name":"openai-fast","description":"fast","tier":"anonymous","input_modalities":["text"],"output_modalities":["text"]},
+            {"name":"openai-fast","description":"fast","tier":"anonymous","tools":true,"input_modalities":["text"],"output_modalities":["text"]},
             {"name":"paid","tier":"seed","input_modalities":["text","image"],"output_modalities":["text"]}
         ]));
         assert_eq!(models.len(), 2);
         assert_eq!(models[0].free_tier, Some(true));
+        assert!(models[0].supported_features.contains(&"tools".to_string()));
         assert_eq!(models[1].free_tier, Some(false));
         assert_eq!(models[1].supported_features, vec!["chat", "vision"]);
     }

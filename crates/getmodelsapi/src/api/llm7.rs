@@ -31,6 +31,9 @@ fn parse_features(m: &serde_json::Value, id: &str) -> Vec<String> {
     if outputs.contains(&"image") {
         features.push("image".into());
     }
+    if m.get("tools_calling").and_then(|v| v.as_bool()) == Some(true) {
+        features.push("tools".into());
+    }
     if id.contains("embed") {
         features.push("embeddings".into());
     }
@@ -140,6 +143,7 @@ mod tests {
                 "schema_endpoints":["openai"],
                 "owned_by":"openai",
                 "usage_based_only":false,
+                "tools_calling":true,
                 "pricing":{"input":0.03,"output":0.1,"unit":"1M tokens"},
                 "modalities":{"input":["text"],"output":["text"]},
                 "context_window":{"tokens":128000}
@@ -165,6 +169,7 @@ mod tests {
         assert!(!models.iter().any(|m| m.id == "whisper-large-v3"));
         assert_eq!(models[0].free_tier, Some(true));
         assert_eq!(models[0].context_window, 128000);
+        assert!(models[0].supported_features.contains(&"tools".to_string()));
         let pricing = models[0].pricing.unwrap();
         assert!((pricing.prompt - 0.00000003).abs() < f64::EPSILON * 10.0);
         assert!((pricing.completion - 0.0000001).abs() < f64::EPSILON * 10.0);
