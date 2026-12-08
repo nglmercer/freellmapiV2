@@ -81,7 +81,10 @@ jobs:
           pid=$!
           ok=0
           for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:38131/api/ping >/dev/null 2>&1; then ok=1; break; fi
+            if curl -fsS http://127.0.0.1:38131/api/ping >/dev/null 2>&1               && curl -fsS http://127.0.0.1:38131/ 2>/dev/null | grep -q '<div id="root"'; then
+              ok=1
+              break
+            fi
             sleep 0.5
           done
           kill "$pid" 2>/dev/null || true
@@ -90,6 +93,10 @@ jobs:
             cat "$work/server.log"
             exit 1
           fi
+          (
+            cd dist
+            sha256sum -c freellmapi-linux-x86_64.tar.gz.sha256
+          )
 
       - uses: actions/upload-artifact@v7
         with:
@@ -178,8 +185,11 @@ jobs:
           for ($i = 0; $i -lt 60; $i++) {
             try {
               Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/api/ping" -TimeoutSec 2 | Out-Null
-              $ok = $true
-              break
+              $dashboard = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/" -TimeoutSec 2
+              if ($dashboard.Content -match '<div id="root"') {
+                $ok = $true
+                break
+              }
             } catch {
               Start-Sleep -Milliseconds 500
             }
@@ -188,8 +198,11 @@ jobs:
           if (!$ok) {
             if (Test-Path $out) { Get-Content $out }
             if (Test-Path $err) { Get-Content $err }
-            throw "Packaged Windows server did not answer /api/ping"
+            throw "Packaged Windows server did not answer /api/ping and serve the dashboard"
           }
+          $expected = (Get-Content "dist/freellmapi-windows-x86_64.zip.sha256").Split(' ')[0].ToLower()
+          $actual = (Get-FileHash "dist/freellmapi-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($expected -ne $actual) { throw "Windows release checksum does not match" }
 
       - uses: actions/upload-artifact@v7
         with:
