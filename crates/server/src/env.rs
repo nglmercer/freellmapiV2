@@ -47,7 +47,7 @@ fn find_project_root(cwd: &Path, executable_dir: Option<&Path>) -> PathBuf {
     let mut candidates: Vec<&Path> = ancestors(cwd).collect();
     if let Some(executable_dir) = executable_dir {
         for dir in ancestors(executable_dir) {
-            if !candidates.iter().any(|seen| *seen == dir) {
+            if !candidates.contains(&dir) {
                 candidates.push(dir);
             }
         }
