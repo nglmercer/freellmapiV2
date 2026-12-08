@@ -95,10 +95,31 @@ async function waitForModels(baseUrl, apiKey) {
   }, 'the synchronized model catalog')
 }
 
-fs.rmSync(outDir, { recursive: true, force: true })
+const artifactMarker = '.freellmapi-demo-artifacts'
+const ownedArtifactEntries = new Set([
+  artifactMarker,
+  'screenshots',
+  'videos',
+  'runtime',
+  'server.log',
+  'summary.json',
+])
+if (fs.existsSync(outDir)) {
+  const entries = fs.readdirSync(outDir)
+  const foreign = entries.filter((entry) => !ownedArtifactEntries.has(entry))
+  if (foreign.length > 0) {
+    throw new Error(
+      `Refusing to clean ${outDir}: it contains files not created by this demo (${foreign.join(', ')})`,
+    )
+  }
+  for (const entry of entries) {
+    fs.rmSync(path.join(outDir, entry), { recursive: true, force: true })
+  }
+}
 fs.mkdirSync(screenshotsDir, { recursive: true })
 fs.mkdirSync(videosDir, { recursive: true })
 fs.mkdirSync(runtimeDir, { recursive: true })
+fs.writeFileSync(path.join(outDir, artifactMarker), 'created by demo/run-demo.mjs\n')
 
 const port = await freePort()
 const baseUrl = `http://127.0.0.1:${port}`
