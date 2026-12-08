@@ -60,7 +60,13 @@ pub(crate) fn parse_models(value: &serde_json::Value) -> Vec<Model> {
     arr.iter()
         .filter_map(|m| {
             let id = m.get("id").and_then(|v| v.as_str())?.to_string();
-            if id.is_empty() {
+            let is_openai_chat = m.get("model_type").and_then(|v| v.as_str()) == Some("chat")
+                && m.get("schema_endpoints")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|endpoints| {
+                        endpoints.iter().any(|v| v.as_str() == Some("openai"))
+                    });
+            if id.is_empty() || !is_openai_chat {
                 return None;
             }
             let pricing = parse_pricing(m);
@@ -130,6 +136,8 @@ mod tests {
         let models = parse_models(&json!({"data":[
             {
                 "id":"gpt-oss:20b",
+                "model_type":"chat",
+                "schema_endpoints":["openai"],
                 "owned_by":"openai",
                 "usage_based_only":false,
                 "pricing":{"input":0.03,"output":0.1,"unit":"1M tokens"},
@@ -138,13 +146,23 @@ mod tests {
             },
             {
                 "id":"paid-model",
+                "model_type":"chat",
+                "schema_endpoints":["openai"],
                 "usage_based_only":true,
                 "pricing":{"input":1.0,"output":2.0,"unit":"1M tokens"},
                 "modalities":{"input":["text","image"],"output":["text"]},
                 "context_window":1000
+            },
+            {
+                "id":"whisper-large-v3",
+                "model_type":"audio_to_text",
+                "schema_endpoints":["audio"],
+                "usage_based_only":true,
+                "modalities":{"input":["audio"],"output":["text"]}
             }
         ]}));
         assert_eq!(models.len(), 2);
+        assert!(!models.iter().any(|m| m.id == "whisper-large-v3"));
         assert_eq!(models[0].free_tier, Some(true));
         assert_eq!(models[0].context_window, 128000);
         let pricing = models[0].pricing.unwrap();
@@ -157,7 +175,7 @@ mod tests {
     #[test]
     fn missing_usage_marker_does_not_fabricate_free_evidence() {
         let models = parse_models(
-            &json!({"data":[{"id":"x","modalities":{"input":["text"],"output":["text"]}}]}),
+            &json!({"data":[{"id":"x","model_type":"chat","schema_endpoints":["openai"],"modalities":{"input":["text"],"output":["text"]}}]}),
         );
         assert_eq!(models[0].free_tier, None);
     }
