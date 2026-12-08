@@ -57,7 +57,10 @@ jobs:
           mkdir -p dist
           archive="$(realpath dist)/freellmapi-linux-x86_64.tar.gz"
           tar -C "$stage" -czf "$archive" .
-          sha256sum "$archive" > "$archive.sha256"
+          (
+            cd dist
+            sha256sum freellmapi-linux-x86_64.tar.gz > freellmapi-linux-x86_64.tar.gz.sha256
+          )
 
       - name: Smoke test packaged server
         shell: bash
@@ -220,5 +223,9 @@ jobs:
               gh release upload "$tag" "$file" --clobber
             done
           else
-            gh release create "$tag" "${files[@]}" --title "FreeLLMAPI $tag" --generate-notes
+            prerelease=()
+            if [[ "$tag" == *-* ]]; then
+              prerelease=(--prerelease)
+            fi
+            gh release create "$tag" "${files[@]}" --title "FreeLLMAPI $tag" --generate-notes "${prerelease[@]}"
           fi
