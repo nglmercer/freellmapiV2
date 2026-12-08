@@ -21,10 +21,7 @@ fn parse_features(m: &serde_json::Value) -> Vec<String> {
     if inputs.iter().any(|s| s == "text") {
         features.push("chat".into());
     }
-    if inputs
-        .iter()
-        .any(|s| s == "image" || s == "video" || s == "file")
-    {
+    if inputs.iter().any(|s| s == "image") {
         features.push("vision".into());
     }
     if inputs.iter().any(|s| s == "audio") {
@@ -164,9 +161,17 @@ mod tests {
                 "context_length":1000,
                 "isFree":false,
                 "inference_provider_ids":["virtual","upstream"]
+            },
+            {
+                "id":"audio-file/model",
+                "name":"Audio File",
+                "architecture":{"input_modalities":["text","audio","file"],"output_modalities":["text"]},
+                "pricing":{"prompt":"0","completion":"0"},
+                "context_length":1000,
+                "isFree":true
             }
         ]}));
-        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed.len(), 3);
         assert_eq!(parsed[0].id, "kilo-auto/free");
         assert_eq!(parsed[0].free_tier, Some(true));
         assert_eq!(parsed[0].context_window, 256000);
@@ -187,5 +192,9 @@ mod tests {
         assert_eq!(parsed[1].free_tier, Some(false));
         assert_eq!(parsed[1].gateway.as_deref(), Some("upstream"));
         assert!(parsed[1].supported_features.contains(&"vision".to_string()));
+        assert!(!parsed[2].supported_features.contains(&"vision".to_string()));
+        assert!(parsed[2]
+            .supported_features
+            .contains(&"audio_input".to_string()));
     }
 }
