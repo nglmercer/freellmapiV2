@@ -357,7 +357,7 @@ fn free_tier_derivation_uses_only_explicit_evidence() {
 #[tokio::test]
 async fn free_filter_returns_cached_api_models_with_zero_prices() {
     let _guard = cache_test_lock().lock().await;
-    let key = "models:google:{\"limit\":100,\"offset\":0}";
+    let key = "models:google:{}";
     let mut model = test_model("cached-free-model", "google");
     model.context_window = 4096;
     model.supported_features = vec!["chat".into()];
@@ -380,19 +380,29 @@ async fn free_filter_returns_cached_api_models_with_zero_prices() {
     assert_eq!(provider_models.len(), 1);
     assert_eq!(provider_models[0].id, "cached-free-model");
 
-    let exclude = all_providers()
+    let exclude: Vec<String> = all_providers()
         .into_iter()
         .filter_map(|p| (p.name != "google").then_some(p.name))
         .collect();
     let models = get_models(GetModelsOptions {
         free: Some(true),
-        exclude,
+        exclude: exclude.clone(),
         ..Default::default()
     })
     .await;
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].id, "cached-free-model");
     assert_eq!(models[0].free_tier, Some(true));
+
+    let page = get_models(GetModelsOptions {
+        exclude,
+        limit: Some(1),
+        offset: Some(1),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].id, "cached-paid-model");
 
     let path = cache::get_cache_path(key);
     let _ = std::fs::remove_file(path);

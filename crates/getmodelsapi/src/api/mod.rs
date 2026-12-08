@@ -92,7 +92,8 @@ fn sort_providers_by_free_tier(mut providers: Vec<ProviderConfig>) -> Vec<Provid
 ///
 /// Populated optional fields on `incoming` fill missing values on `existing`;
 /// when both sides are populated the later provider wins per field, except
-/// `freeTier`, where positive free-tier evidence is sticky. Zero/empty scalar
+/// `freeTier`, where positive free-tier evidence is sticky, and `provider`,
+/// where the first deployment provenance is preserved. Zero/empty scalar
 /// values are treated as absent so a fallback cannot erase known metadata.
 pub fn merge_model_fields(existing: &mut Model, incoming: Model) {
     if !incoming.name.is_empty() {
@@ -203,14 +204,12 @@ async fn fetch_models(provider: &str, params: &FetchParams<'_>) -> Vec<Model> {
 async fn fetch_sorted_provider_results(
     sorted: &[ProviderConfig],
     search: Option<&str>,
-    limit: Option<usize>,
-    offset: Option<usize>,
 ) -> Vec<Option<Vec<Model>>> {
     join_all(sorted.iter().map(|p| {
         let params = FetchParams {
             search,
-            limit,
-            offset,
+            limit: None,
+            offset: None,
         };
         async move {
             tokio::time::timeout(PROVIDER_TIMEOUT, fetch_models(&p.name, &params))
@@ -244,12 +243,19 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
         }
         let params = FetchParams {
             search: search.as_deref(),
-            limit: Some(limit),
-            offset: Some(offset),
+            limit: None,
+            offset: None,
         };
         let mut models = fetch_models(&provider, &params).await;
         if free == Some(true) {
             models.retain(|m| m.free_tier == Some(true));
+        }
+        if offset > 0 && !models.is_empty() {
+            let offset = offset.min(models.len());
+            models.drain(0..offset);
+        }
+        if limit > 0 {
+            models.truncate(limit);
         }
         return GetModelsOutcome {
             models,
@@ -269,12 +275,19 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
         };
         let params = FetchParams {
             search: search.as_deref(),
-            limit: Some(limit),
-            offset: Some(offset),
+            limit: None,
+            offset: None,
         };
         let mut models = fetch_models(&gw.name, &params).await;
         if free == Some(true) {
             models.retain(|m| m.free_tier == Some(true));
+        }
+        if offset > 0 && !models.is_empty() {
+            let offset = offset.min(models.len());
+            models.drain(0..offset);
+        }
+        if limit > 0 {
+            models.truncate(limit);
         }
         return GetModelsOutcome {
             models,
@@ -282,14 +295,15 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
         };
     }
 
-    // All providers: fetch concurrently, then merge in the sorted provider
-    // order so provider precedence remains deterministic.
+    // All providers: fetch complete catalogs concurrently, then merge in the
+    // sorted provider order so provider precedence remains deterministic.
+    // Limit/offset are aggregate pagination inputs; applying them inside each
+    // provider first would drop rows before cross-provider deduplication.
     let sorted: Vec<_> = sort_providers_by_free_tier(config::providers())
         .into_iter()
         .filter(|p| !exclude_list.iter().any(|e| e == &p.name))
         .collect();
-    let results =
-        fetch_sorted_provider_results(&sorted, search.as_deref(), Some(limit), Some(offset)).await;
+    let results = fetch_sorted_provider_results(&sorted, search.as_deref()).await;
 
     let mut all_models: Vec<Model> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -323,12 +337,12 @@ pub async fn get_models_with_status(options: GetModelsOptions) -> GetModelsOutco
         models.retain(|m| m.free_tier == Some(true));
     }
 
-    if limit > 0 {
-        models.truncate(limit);
-    }
     if offset > 0 && !models.is_empty() {
         let offset = offset.min(models.len());
         models.drain(0..offset);
+    }
+    if limit > 0 {
+        models.truncate(limit);
     }
 
     GetModelsOutcome {
@@ -361,7 +375,7 @@ pub async fn get_deployment_models_with_status(options: GetModelsOptions) -> Get
     // index, limit/offset are pagination over the flattened deployment view;
     // applying them inside each provider first would discard unique models
     // merely because earlier providers have overlapping ids.
-    let results = fetch_sorted_provider_results(&sorted, search.as_deref(), None, None).await;
+    let results = fetch_sorted_provider_results(&sorted, search.as_deref()).await;
 
     let mut all_models = Vec::new();
     let mut completed_providers = Vec::new();
@@ -377,12 +391,12 @@ pub async fn get_deployment_models_with_status(options: GetModelsOptions) -> Get
     if free == Some(true) {
         all_models.retain(|m| m.free_tier == Some(true));
     }
-    if let Some(limit) = limit.filter(|limit| *limit > 0) {
-        all_models.truncate(limit);
-    }
     if offset > 0 && !all_models.is_empty() {
         let offset = offset.min(all_models.len());
         all_models.drain(0..offset);
+    }
+    if let Some(limit) = limit.filter(|limit| *limit > 0) {
+        all_models.truncate(limit);
     }
 
     GetModelsOutcome {

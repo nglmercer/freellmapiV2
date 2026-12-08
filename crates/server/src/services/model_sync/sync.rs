@@ -474,9 +474,7 @@ fn insert_sync_changes(conn: &Connection, log_id: i64, changes: &[SyncChange]) {
 /// pricing, context, and provider identity must describe the deployment that
 /// will actually receive inference traffic. Positive free-tier evidence wins
 /// because this proxy primarily routes free access.
-fn select_deployment_models(
-    external_models: &[getmodelsapi::Model],
-) -> Vec<&getmodelsapi::Model> {
+fn select_deployment_models(external_models: &[getmodelsapi::Model]) -> Vec<&getmodelsapi::Model> {
     let mut deployment_models: Vec<&getmodelsapi::Model> = Vec::new();
     let mut deployment_positions: HashMap<&str, usize> = HashMap::new();
     for ext in external_models {
