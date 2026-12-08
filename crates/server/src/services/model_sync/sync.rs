@@ -165,7 +165,21 @@ async fn sync_models_inner(
     let mut updates: Vec<UpdatePlan> = Vec::new();
     let mut disables: Vec<i64> = Vec::new();
 
-    let deployment_models = select_deployment_models(&external_models);
+    let credentialed_platforms: HashSet<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT platform FROM api_keys                  WHERE enabled = 1 AND status NOT IN ('invalid','rate_limited')",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<HashSet<_>>>()
+            .map_err(|e| e.to_string())?;
+        drop(stmt);
+        rows
+    };
+    let deployment_models = select_deployment_models(&external_models, &credentialed_platforms);
     result.total_discovered = deployment_models.len() as i64;
 
     for ext in deployment_models {
@@ -472,9 +486,13 @@ fn insert_sync_changes(conn: &Connection, log_id: i64, changes: &[SyncChange]) {
 /// Select one consistent deployment for each public model id. Unlike the
 /// aggregate library index, fields are never merged across providers:
 /// pricing, context, and provider identity must describe the deployment that
-/// will actually receive inference traffic. Positive free-tier evidence wins
-/// because this proxy primarily routes free access.
-fn select_deployment_models(external_models: &[getmodelsapi::Model]) -> Vec<&getmodelsapi::Model> {
+/// will actually receive inference traffic. A provider with usable configured
+/// credentials wins because an otherwise preferable free row is not routable
+/// without a key; positive free-tier evidence breaks the remaining ties.
+fn select_deployment_models<'a>(
+    external_models: &'a [getmodelsapi::Model],
+    credentialed_platforms: &HashSet<String>,
+) -> Vec<&'a getmodelsapi::Model> {
     let mut deployment_models: Vec<&getmodelsapi::Model> = Vec::new();
     let mut deployment_positions: HashMap<&str, usize> = HashMap::new();
     for ext in external_models {
@@ -482,7 +500,14 @@ fn select_deployment_models(external_models: &[getmodelsapi::Model]) -> Vec<&get
             continue;
         }
         if let Some(&position) = deployment_positions.get(ext.id.as_str()) {
-            if deployment_models[position].free_tier != Some(true) && ext.free_tier == Some(true) {
+            let rank = |model: &getmodelsapi::Model| {
+                let platform = get_platform_by_provider(&model.provider).unwrap_or("");
+                (
+                    credentialed_platforms.contains(platform),
+                    model.free_tier == Some(true),
+                )
+            };
+            if rank(ext) > rank(deployment_models[position]) {
                 deployment_models[position] = ext;
             }
         } else {
@@ -530,10 +555,22 @@ mod tests {
         let unsupported = deployment_model("unsupported/model", "huggingface", Some(true));
         let rows = vec![paid, free, unsupported];
 
-        let selected = select_deployment_models(&rows);
+        let selected = select_deployment_models(&rows, &HashSet::new());
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].provider, "kilo");
         assert_eq!(selected[0].context_window, 128_000);
+    }
+
+    #[test]
+    fn deployment_selection_prefers_provider_with_usable_credentials() {
+        let kilo = deployment_model("shared/model", "kilo", Some(true));
+        let openrouter = deployment_model("shared/model", "openrouter", Some(true));
+        let rows = vec![kilo, openrouter];
+        let credentialed = HashSet::from(["openrouter".to_string()]);
+
+        let selected = select_deployment_models(&rows, &credentialed);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].provider, "openrouter");
     }
 
     #[test]
