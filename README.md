@@ -132,7 +132,8 @@ published release selected by `VERSION` (default `v0.1.0-rc.2`):
 
 ```bash
 docker build -t freellmapi:local --build-arg VERSION=v0.1.0-rc.2 .
-docker run -d --name freellmapi \
+docker network create freellmapi 2>/dev/null || true
+docker run -d --name freellmapi --network freellmapi \
   -p 127.0.0.1:3001:3001 \
   -v freellmapi-data:/app/data \
   freellmapi:local
@@ -144,6 +145,14 @@ The container workflow publishes release images as
 Open `http://127.0.0.1:3001` for the dashboard. The named volume preserves the
 SQLite database, provider keys, accounts, and runtime state. Bind the host side
 to `0.0.0.0` only when the deployment intentionally exposes the service.
+
+**Important bootstrap window:** until the owner exists, `POST /api/account/create`
+is intentionally unauthenticated. Provision the owner immediately after first
+start, before attaching other containers to the `freellmapi` network or exposing
+the host port publicly. A container on the same Docker network could otherwise
+claim the installation during that first-boot window. The dedicated network in
+the example above is safe when no other containers are attached to it during
+bootstrap.
 
 Headless provisioning is possible without browser automation: create the owner
 once, keep the session cookie, enable an anonymous provider, then create a
@@ -163,7 +172,14 @@ curl -b cookies.txt -X POST "$base/api/auth/api-key/create" \
 ```
 
 The last response contains the API key in its top-level `key` field. Use it as
-`Authorization: Bearer <key>` for `/v1/*` requests.
+`Authorization: Bearer <key>` for `/v1/*` requests. Then confirm that a second
+owner cannot be created; this should print HTTP `403`:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$base/api/account/create" \
+  -H 'content-type: application/json' \
+  -d '{"username":"other","password":"not-allowed"}'
+```
 
 ## Playwright onboarding demo
 
