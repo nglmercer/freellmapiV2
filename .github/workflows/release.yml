@@ -156,7 +156,7 @@ jobs:
             'bind_address = "127.0.0.1"',
             '',
             '[database]',
-            'path = "' + $db + '"'
+            ('path = "' + $db + '"')
           ) | Set-Content (Join-Path $work "config.toml")
           $env:FREELLMAPI_CONFIG = (Join-Path $work "config.toml")
           $out = Join-Path $work "server.out.log"
