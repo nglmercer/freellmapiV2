@@ -3,6 +3,7 @@ name = "getmodelsapi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Discover free-tier LLM models across providers (APIs + public catalog scrapers)"
 
 [dependencies]
@@ -10,10 +11,8 @@ tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
-chrono = { workspace = true }
 tracing = { workspace = true }
 regex = { workspace = true }
-rand = { workspace = true }
 futures = { workspace = true }
 scraper = "0.23"
 
