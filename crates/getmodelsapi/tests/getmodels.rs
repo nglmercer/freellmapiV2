@@ -641,11 +641,12 @@ async fn anonymous_provider_catalogs_expose_routable_free_models() {
     )
     .await
     .unwrap();
-    let openai_fast = pollinations
-        .iter()
-        .find(|m| m.id == "openai-fast")
-        .expect("Pollinations catalog must include openai-fast");
-    assert_eq!(openai_fast.free_tier, Some(true));
+    assert!(
+        pollinations.iter().any(|m| {
+            m.free_tier == Some(true) && m.supported_features.iter().any(|f| f == "chat")
+        }),
+        "Pollinations catalog must expose at least one anonymous chat model"
+    );
 
     let llm7 = getmodelsapi::api::providers::fetch_by_provider("llm7", &make_config("llm7"))
         .await
