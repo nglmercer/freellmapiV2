@@ -20,14 +20,6 @@ use super::openai_compat::OpenAICompatProvider;
 const MEDIA_TIMEOUT_MS: u64 = 120_000;
 
 impl OpenAICompatProvider {
-    fn authorize(&self, req: reqwest::RequestBuilder, api_key: &str) -> reqwest::RequestBuilder {
-        let mut req = req.header("Authorization", format!("Bearer {api_key}"));
-        for (k, v) in &self.extra_headers {
-            req = req.header(k.as_str(), v.as_str());
-        }
-        req
-    }
-
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base_url)
     }

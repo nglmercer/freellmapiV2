@@ -121,11 +121,12 @@ async fn sync_models_inner(
     log_id: i64,
     refresh_metadata: bool,
 ) -> Result<SyncResult, String> {
-    let discovery = getmodelsapi::get_models_with_status(getmodelsapi::GetModelsOptions {
-        limit: Some(2000),
-        ..Default::default()
-    })
-    .await;
+    let discovery =
+        getmodelsapi::get_deployment_models_with_status(getmodelsapi::GetModelsOptions {
+            limit: Some(2000),
+            ..Default::default()
+        })
+        .await;
     let external_models = discovery.models;
     let completed_providers: HashSet<String> = discovery.completed_providers.into_iter().collect();
 
@@ -164,7 +165,24 @@ async fn sync_models_inner(
     let mut updates: Vec<UpdatePlan> = Vec::new();
     let mut disables: Vec<i64> = Vec::new();
 
-    for ext in &external_models {
+    let credentialed_platforms: HashSet<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT platform FROM api_keys                  WHERE enabled = 1 AND status NOT IN ('invalid','rate_limited')",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<HashSet<_>>>()
+            .map_err(|e| e.to_string())?;
+        drop(stmt);
+        rows
+    };
+    let deployment_models = select_deployment_models(&external_models, &credentialed_platforms);
+    result.total_discovered = deployment_models.len() as i64;
+
+    for ext in deployment_models {
         let Some(platform) = get_platform_by_provider(&ext.provider) else {
             continue;
         };
@@ -180,7 +198,7 @@ async fn sync_models_inner(
                     platform: platform.to_string(),
                     model_id: ext.id.clone(),
                     display_name: ext.name.clone(),
-                    context_window: Some(ext.context_window),
+                    context_window: (ext.context_window > 0).then_some(ext.context_window),
                     pricing_prompt: ext.pricing.as_ref().map(|p| p.prompt),
                     pricing_completion: ext.pricing.as_ref().map(|p| p.completion),
                     free_tier: if is_free { 1 } else { 0 },
@@ -250,7 +268,7 @@ async fn sync_models_inner(
                 updates.push(UpdatePlan {
                     id: existing.id,
                     display_name: ext.name.clone(),
-                    context_window: Some(ext.context_window),
+                    context_window: (ext.context_window > 0).then_some(ext.context_window),
                     pricing_prompt: ext.pricing.as_ref().map(|p| p.prompt),
                     pricing_completion: ext.pricing.as_ref().map(|p| p.completion),
                     free_tier: if is_free { 1 } else { 0 },
@@ -465,6 +483,41 @@ fn insert_sync_changes(conn: &Connection, log_id: i64, changes: &[SyncChange]) {
     }
 }
 
+/// Select one consistent deployment for each public model id. Unlike the
+/// aggregate library index, fields are never merged across providers:
+/// pricing, context, and provider identity must describe the deployment that
+/// will actually receive inference traffic. A provider with usable configured
+/// credentials wins because an otherwise preferable free row is not routable
+/// without a key; positive free-tier evidence breaks the remaining ties.
+fn select_deployment_models<'a>(
+    external_models: &'a [getmodelsapi::Model],
+    credentialed_platforms: &HashSet<String>,
+) -> Vec<&'a getmodelsapi::Model> {
+    let mut deployment_models: Vec<&getmodelsapi::Model> = Vec::new();
+    let mut deployment_positions: HashMap<&str, usize> = HashMap::new();
+    for ext in external_models {
+        if get_platform_by_provider(&ext.provider).is_none() {
+            continue;
+        }
+        if let Some(&position) = deployment_positions.get(ext.id.as_str()) {
+            let rank = |model: &getmodelsapi::Model| {
+                let platform = get_platform_by_provider(&model.provider).unwrap_or("");
+                (
+                    credentialed_platforms.contains(platform),
+                    model.free_tier == Some(true),
+                )
+            };
+            if rank(ext) > rank(deployment_models[position]) {
+                deployment_models[position] = ext;
+            }
+        } else {
+            deployment_positions.insert(ext.id.as_str(), deployment_models.len());
+            deployment_models.push(ext);
+        }
+    }
+    deployment_models
+}
+
 fn missing_model_is_stale(
     platform: &str,
     source: &str,
@@ -477,6 +530,48 @@ fn missing_model_is_stale(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn deployment_model(id: &str, provider: &str, free_tier: Option<bool>) -> getmodelsapi::Model {
+        getmodelsapi::Model {
+            id: id.into(),
+            name: id.into(),
+            provider: provider.into(),
+            gateway: None,
+            context_window: 0,
+            supported_features: Vec::new(),
+            pricing: None,
+            url: None,
+            description: None,
+            free_tier,
+        }
+    }
+
+    #[test]
+    fn deployment_selection_prefers_free_rows_without_merging_provider_fields() {
+        let mut paid = deployment_model("shared/model", "mistral", Some(false));
+        paid.context_window = 32_000;
+        let mut free = deployment_model("shared/model", "kilo", Some(true));
+        free.context_window = 128_000;
+        let unsupported = deployment_model("unsupported/model", "huggingface", Some(true));
+        let rows = vec![paid, free, unsupported];
+
+        let selected = select_deployment_models(&rows, &HashSet::new());
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].provider, "kilo");
+        assert_eq!(selected[0].context_window, 128_000);
+    }
+
+    #[test]
+    fn deployment_selection_prefers_provider_with_usable_credentials() {
+        let kilo = deployment_model("shared/model", "kilo", Some(true));
+        let openrouter = deployment_model("shared/model", "openrouter", Some(true));
+        let rows = vec![kilo, openrouter];
+        let credentialed = HashSet::from(["openrouter".to_string()]);
+
+        let selected = select_deployment_models(&rows, &credentialed);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].provider, "openrouter");
+    }
 
     #[test]
     fn timed_out_provider_is_not_authoritative_for_missing_models() {

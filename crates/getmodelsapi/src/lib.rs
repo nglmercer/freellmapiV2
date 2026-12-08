@@ -9,6 +9,9 @@ pub mod scraper;
 pub mod types;
 pub mod utils;
 
-pub use api::{clear_cache, get_models, get_models_with_status, get_providers};
+pub use api::{
+    clear_cache, get_deployment_models_with_status, get_models, get_models_with_status,
+    get_providers,
+};
 pub use types::{GetModelsOptions, GetModelsOutcome, Model, Pricing, ProviderConfig, ProviderType};
 pub use utils::enrich::{enrich_model, enrich_models};

@@ -4,11 +4,8 @@ use super::ScraperResult;
 use crate::types::{Model, ProviderConfig};
 use crate::utils::http::{get_json, get_text, HttpConfig};
 use regex::Regex;
-use scraper::{Html, Selector};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
-
-const DEFAULT_CONTEXT: i64 = 32768;
 
 #[derive(Debug, Clone)]
 struct CardData {
@@ -16,22 +13,13 @@ struct CardData {
     raw_id: String,
     name: String,
     description: Option<String>,
+    context_window: i64,
+    details: String,
 }
 
 fn strip_first(s: &str, pat: &str) -> String {
     if let Some(rest) = s.strip_prefix(pat) {
         rest.to_string()
-    } else {
-        s.to_string()
-    }
-}
-
-fn regex_trim(s: &str, pat: &str) -> String {
-    let re = Regex::new(pat).unwrap();
-    if let Some(m) = re.find(s) {
-        let mut out = s.to_string();
-        out.replace_range(m.start()..m.end(), "");
-        out
     } else {
         s.to_string()
     }
@@ -48,67 +36,181 @@ fn regex_replace(s: &str, pat: &str, to: &str) -> String {
     }
 }
 
-// Layout 1: `.gemini-model-grid-compact .gemini-model-row`
-// Layout 2: `.gemini-centered-model-grid .gemini-card-centered`
-fn extract_cards(doc: &Html) -> Vec<CardData> {
+fn template_attrs(raw: &str) -> HashMap<String, String> {
+    Regex::new(r#"([A-Za-z_-]+)="([^"]*)""#)
+        .unwrap()
+        .captures_iter(raw)
+        .map(|caps| (caps[1].to_string(), caps[2].to_string()))
+        .collect()
+}
+
+/// Extract cards from the documentation's machine-readable Markdown source.
+/// The page itself is now a JavaScript application, but Google exposes the
+/// same content at `docs/models.md` explicitly for coding agents.
+fn extract_cards(markdown: &str) -> Vec<CardData> {
     let mut cards: Vec<CardData> = Vec::new();
 
-    for card in
-        doc.select(&Selector::parse(".gemini-model-grid-compact .gemini-model-row").unwrap())
-    {
-        let heading = card
-            .select(&Selector::parse("h3[id*=\"gemini\"]").unwrap())
-            .next();
-        let raw_id = heading.and_then(|h| h.attr("id")).map(|s| s.to_string());
-        if let Some(raw_id) = raw_id {
-            let name = heading
-                .map(|h| h.text().collect::<String>())
-                .unwrap_or_default();
-            let desc = card
-                .select(&Selector::parse(".gemini-model-desc").unwrap())
-                .next()
-                .map(|d| d.text().collect::<String>().trim().to_string())
-                .filter(|s| !s.is_empty());
-            cards.push(CardData {
-                id: normalize_id(&raw_id),
-                raw_id,
-                name: name.trim().to_string(),
-                description: desc,
-            });
-        }
+    // Current-generation detailed cards carry inline model specs.
+    let detailed =
+        Regex::new(r#"(?s)\{% card\s+([^%]*variant="model-card"[^%]*)%\}(.*?)\{% /card %\}"#)
+            .unwrap();
+    let model_code = Regex::new(r"\*Model code\* \*\*([^*]+)\*\*").unwrap();
+    for caps in detailed.captures_iter(markdown) {
+        let attrs = template_attrs(&caps[1]);
+        let body = &caps[2];
+        let Some(id) = model_code
+            .captures(body)
+            .map(|caps| caps[1].trim().to_string())
+        else {
+            continue;
+        };
+        let name = attrs.get("title").cloned().unwrap_or_else(|| id.clone());
+        cards.push(CardData {
+            raw_id: id.clone(),
+            id,
+            name,
+            description: attrs.get("description").cloned(),
+            context_window: parse_context_window(body),
+            details: body.to_string(),
+        });
     }
 
-    for card in
-        doc.select(&Selector::parse(".gemini-centered-model-grid .gemini-card-centered").unwrap())
-    {
-        let heading = card
-            .select(&Selector::parse("h3[id*=\"gemini\"]").unwrap())
-            .next();
-        let raw_id = heading.and_then(|h| h.attr("id")).map(|s| s.to_string());
-        if let Some(raw_id) = raw_id {
-            let name = heading
-                .map(|h| h.text().collect::<String>())
-                .unwrap_or_default();
-            let desc = card
-                .select(&Selector::parse(".description-centered").unwrap())
-                .next()
-                .map(|d| d.text().collect::<String>().trim().to_string())
-                .filter(|s| !s.is_empty());
-            cards.push(CardData {
-                id: normalize_id(&raw_id),
-                raw_id,
-                name: name.trim().to_string(),
-                description: desc,
-            });
+    // Previous-generation cards are self-closing and carry the model slug in
+    // their documentation href. Context is enriched from OpenRouter below.
+    let compact = Regex::new(r#"(?s)\{% card\s+([^%]*variant="model"[^%]*?)\s*/%\}"#).unwrap();
+    for caps in compact.captures_iter(markdown) {
+        let attrs = template_attrs(&caps[1]);
+        let Some(raw_id) = attrs
+            .get("href")
+            .and_then(|href| href.rsplit('/').next())
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let name = attrs
+            .get("title")
+            .cloned()
+            .unwrap_or_else(|| raw_id.clone());
+        cards.push(CardData {
+            id: raw_id.clone(),
+            raw_id,
+            name,
+            description: attrs.get("description").cloned(),
+            context_window: 0,
+            details: String::new(),
+        });
+    }
+
+    // Some endpoints (notably Pro/Preview rows) appear only in the model
+    // tables. Parse every endpoint in those rows instead of treating the
+    // cards as a complete catalog.
+    let tables = Regex::new(r#"(?s)\{% table variant="model" %\}(.*?)\{% /table %\}"#).unwrap();
+    let link = Regex::new(r#"\[([^\]]+)\]\(/docs/models/([^)]+)\)"#).unwrap();
+    let endpoint = Regex::new(r"`([^`]+)`").unwrap();
+    for table_caps in tables.captures_iter(markdown) {
+        for chunk in table_caps[1].split("\n  ---") {
+            let Some(link_caps) = link.captures(chunk) else {
+                continue;
+            };
+            let name = link_caps[1].trim().to_string();
+            let description = table_description(chunk);
+            for id_caps in endpoint.captures_iter(chunk) {
+                let raw_id = id_caps[1].trim().to_string();
+                if raw_id.is_empty() || raw_id.chars().any(char::is_whitespace) {
+                    continue;
+                }
+                cards.push(CardData {
+                    id: raw_id.clone(),
+                    raw_id,
+                    name: name.clone(),
+                    description: description.clone(),
+                    context_window: 0,
+                    details: chunk.to_string(),
+                });
+            }
         }
     }
 
     cards
 }
 
-fn normalize_id(raw_id: &str) -> String {
-    let s = regex_trim(raw_id, r"-preview(-\d{2}-\d{4})?$");
-    regex_trim(&s, r"-deprecated$")
+fn table_description(chunk: &str) -> Option<String> {
+    let mut lines = Vec::new();
+    let mut after_link = false;
+    for line in chunk.lines() {
+        let trimmed = line.trim();
+        if !after_link {
+            if trimmed.contains("](/docs/models/") {
+                after_link = true;
+            }
+            continue;
+        }
+        if trimmed.starts_with("`") || trimmed.starts_with("* `") {
+            break;
+        }
+        let text = trimmed.strip_prefix("* ").unwrap_or(trimmed).trim();
+        if !text.is_empty() && !text.starts_with("{%") {
+            lines.push(text);
+        }
+    }
+    let description = lines.join(" ");
+    (!description.is_empty()).then_some(description)
+}
+
+/// The server provider calls `generateContent`. Model families that require
+/// Live, media-generation, embedding, robotics, or other specialist APIs must
+/// not be advertised in the chat catalog merely because they appear in the
+/// same public model documentation.
+fn is_generate_content_chat(card: &CardData) -> bool {
+    let text = format!(
+        "{} {} {} {}",
+        card.id,
+        card.name,
+        card.description.as_deref().unwrap_or(""),
+        card.details
+    )
+    .to_lowercase();
+    let incompatible_text = [
+        "live api",
+        "real-time",
+        "speech-to-speech",
+        "text-to-speech",
+        "speech synthesis",
+        "transcribe",
+        "image generation",
+        "image editing",
+        "video generation",
+        "interactive worlds",
+        "music generation",
+        "computer use",
+        "decisions api",
+        "shut down",
+    ];
+    if incompatible_text.iter().any(|needle| text.contains(needle)) {
+        return false;
+    }
+    let incompatible_id = [
+        "live",
+        "tts",
+        "transcribe",
+        "native-audio",
+        "nano-banana",
+        "-image",
+        "omni",
+        "genie",
+        "lyria",
+        "robotics",
+        "computer-use",
+        "embedding",
+        "deep-research",
+        "antigravity",
+        "decision",
+        "imagen",
+    ];
+    !incompatible_id
+        .iter()
+        .any(|needle| card.id.to_lowercase().contains(needle))
 }
 
 fn parse_context_window(text: &str) -> i64 {
@@ -126,7 +228,7 @@ fn parse_context_window(text: &str) -> i64 {
             return n;
         }
     }
-    DEFAULT_CONTEXT
+    0
 }
 
 fn deduce_features(name: &str, desc: &str, id: &str) -> Vec<String> {
@@ -206,6 +308,70 @@ fn normalize_for_match(id: &str) -> String {
     s
 }
 
+fn parse_free_tiers(markdown: &str) -> HashMap<String, bool> {
+    let heading = Regex::new(r#"(?m)^##\s+.+?\s+\{% id="([^"]+)"\s*%\}"#).unwrap();
+    let model_link = Regex::new(r#"\[`([^`]+)`\]\(/docs/models/[^)]+\)"#).unwrap();
+    let headings: Vec<_> = heading.captures_iter(markdown).collect();
+    let mut result = HashMap::new();
+
+    for (index, caps) in headings.iter().enumerate() {
+        let start = caps.get(0).unwrap().end();
+        let end = headings
+            .get(index + 1)
+            .and_then(|next| next.get(0))
+            .map(|m| m.start())
+            .unwrap_or(markdown.len());
+        let section = &markdown[start..end];
+        let lines: Vec<&str> = section.lines().collect();
+        let Some(input_index) = lines
+            .iter()
+            .position(|line| line.trim_start().starts_with("* Input price"))
+        else {
+            continue;
+        };
+        let Some(free_cell) = lines
+            .iter()
+            .skip(input_index + 1)
+            .map(|line| line.trim())
+            .find(|line| line.starts_with("* "))
+        else {
+            continue;
+        };
+        let free_cell = free_cell.to_lowercase();
+        let free_tier = if free_cell.contains("free of charge") {
+            true
+        } else if free_cell.contains("not available") {
+            false
+        } else {
+            continue;
+        };
+
+        let mut ids: Vec<String> = model_link
+            .captures_iter(section)
+            .map(|caps| caps[1].trim().to_string())
+            .collect();
+        if ids.is_empty() {
+            ids.push(caps[1].to_string());
+        }
+        for id in ids {
+            result.insert(id, free_tier);
+        }
+    }
+
+    result
+}
+
+async fn get_free_tiers() -> HashMap<String, bool> {
+    let http_config = HttpConfig {
+        timeout: Duration::from_secs(10),
+        ..Default::default()
+    };
+    match get_text("https://aistudio.google.com/docs/pricing.md", &http_config).await {
+        Ok(markdown) => parse_free_tiers(&markdown),
+        Err(_) => HashMap::new(),
+    }
+}
+
 async fn get_context_from_openrouter() -> HashMap<String, i64> {
     let http_config = HttpConfig {
         timeout: Duration::from_secs(10),
@@ -237,7 +403,7 @@ async fn get_context_from_openrouter() -> HashMap<String, i64> {
 
 async fn scrape_google_page() -> Result<Vec<Model>, String> {
     let resp = get_text(
-        "https://ai.google.dev/gemini-api/docs/models",
+        "https://aistudio.google.com/docs/models.md",
         &HttpConfig {
             headers: vec![
                 ("User-Agent".into(), "Mozilla/5.0 GetModels".into()),
@@ -250,19 +416,22 @@ async fn scrape_google_page() -> Result<Vec<Model>, String> {
     .await
     .map_err(|e| e.to_string())?;
 
-    let ctx_map = get_context_from_openrouter().await;
-    let doc = Html::parse_document(&resp);
-    let cards = extract_cards(&doc);
+    let (ctx_map, free_tiers) = tokio::join!(get_context_from_openrouter(), get_free_tiers());
+    let cards = extract_cards(&resp);
     let mut seen: HashSet<String> = HashSet::new();
     let mut models: Vec<Model> = Vec::new();
 
     for c in cards {
-        if seen.contains(&c.id) {
+        if !is_generate_content_chat(&c) || seen.contains(&c.id) {
             continue;
         }
         seen.insert(c.id.clone());
 
-        let scraped_ctx = parse_context_window(c.description.as_deref().unwrap_or(""));
+        let scraped_ctx = if c.context_window > 0 {
+            c.context_window
+        } else {
+            parse_context_window(c.description.as_deref().unwrap_or(""))
+        };
         let or_ctx = ctx_map
             .get(&normalize_for_match(&c.id))
             .copied()
@@ -282,14 +451,14 @@ async fn scrape_google_page() -> Result<Vec<Model>, String> {
             ),
             pricing: None,
             url: Some(format!(
-                "https://ai.google.dev/gemini-api/docs/models#{}",
+                "https://aistudio.google.com/docs/models.md#{}",
                 c.raw_id
             )),
             description: c
                 .description
                 .map(|s| s.chars().take(300).collect::<String>())
                 .filter(|s| !s.is_empty()),
-            free_tier: Some(true),
+            free_tier: free_tiers.get(&c.id).copied(),
         });
     }
 
@@ -349,6 +518,7 @@ pub async fn scrape_google(config: ProviderConfig) -> ScraperResult {
             ..Default::default()
         };
         if let Ok(value) = get_json(&url, &http_config).await {
+            let free_tiers = get_free_tiers().await;
             let mut models = Vec::new();
             if let Some(arr) = value.get("models").and_then(|d| d.as_array()) {
                 for m in arr {
@@ -369,15 +539,15 @@ pub async fn scrape_google(config: ProviderConfig) -> ScraperResult {
                             .get("inputTokenLimit")
                             .and_then(|v| v.as_i64())
                             .filter(|&n| n != 0)
-                            .unwrap_or(DEFAULT_CONTEXT),
+                            .unwrap_or(0),
                         supported_features: features_from_methods(m, full_name),
                         pricing: None,
-                        url: Some(format!("https://ai.google.dev/gemini-api/docs/models#{id}")),
+                        url: Some(format!("https://aistudio.google.com/docs/models.md#{id}")),
                         description: m
                             .get("description")
                             .and_then(|v| v.as_str())
                             .map(|s| s.to_string()),
-                        free_tier: Some(true),
+                        free_tier: free_tiers.get(&id).copied(),
                     });
                 }
             }
@@ -389,5 +559,101 @@ pub async fn scrape_google(config: ProviderConfig) -> ScraperResult {
     match scrape_google_page().await {
         Ok(models) => ScraperResult::ok(models),
         Err(e) => ScraperResult::err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_catalog_preserves_preview_ids_tables_and_chat_scope() {
+        let markdown = r##"
+## Gemini 3  {% id="gemini-3" %}
+
+{% card-grid %}
+  {% card badge="Preview" description="Fast multimodal chat model." href="/docs/models/gemini-3-flash-preview" icon="spark" title="Gemini 3 Flash" variant="model" /%}
+  {% card badge="Preview" description="Legacy Live API preview model." href="/docs/models/gemini-3.1-flash-live-preview" icon="settings_voice" title="Gemini 3.1 Flash Live" variant="model" /%}
+{% /card-grid %}
+
+## All Gemini 3 models  {% id="all-gemini-3-models" %}
+
+{% table variant="model" %}
+  * Model
+  * Endpoint
+
+  ---
+
+  * [Gemini 3.1 Pro](/docs/models/gemini-3.1-pro-preview)
+  * `gemini-3.1-pro-preview`
+
+  ---
+
+  * [Nano Banana Pro](/docs/models/gemini-3-pro-image)
+  * `gemini-3-pro-image`
+
+  ---
+
+  * [Gemini 2.0 Flash](/docs/models/gemini-2.0-flash) (Shut down)
+  * `gemini-2.0-flash`
+{% /table %}
+"##;
+        let cards: Vec<_> = extract_cards(markdown)
+            .into_iter()
+            .filter(is_generate_content_chat)
+            .collect();
+        let ids: Vec<_> = cards.iter().map(|card| card.id.as_str()).collect();
+        assert!(ids.contains(&"gemini-3-flash-preview"));
+        assert!(ids.contains(&"gemini-3.1-pro-preview"));
+        assert!(!ids.contains(&"gemini-3.1-flash-live-preview"));
+        assert!(!ids.contains(&"gemini-3-pro-image"));
+        assert!(!ids.contains(&"gemini-2.0-flash"));
+    }
+
+    #[test]
+    fn pricing_markdown_derives_only_explicit_free_tier_evidence() {
+        let pricing = r##"
+## Gemini 4 Carbon  {% id="gemini-4-carbon" %}
+
+*[`gemini-4-carbon`](/docs/models/gemini-4-carbon)*
+
+{% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+
+  ---
+
+  * Input price
+  * Not available
+  * $4.00
+{% /table %}
+
+## Gemini 3 Flash Preview  {% id="gemini-3-flash-preview" %}
+
+*[`gemini-3-flash-preview`](/docs/models/gemini-3-flash-preview)*
+
+{% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+
+  ---
+
+  * Input price (text, image, video)
+  * Free of charge
+  * $0.50
+{% /table %}
+"##;
+        let tiers = parse_free_tiers(pricing);
+        assert_eq!(tiers.get("gemini-4-carbon"), Some(&false));
+        assert_eq!(tiers.get("gemini-3-flash-preview"), Some(&true));
+        assert!(!tiers.contains_key("gemini-unknown"));
+    }
+
+    #[test]
+    fn absent_context_is_unknown_instead_of_defaulted() {
+        assert_eq!(parse_context_window("no token evidence"), 0);
+        assert_eq!(parse_context_window("*Context* **1M tokens**"), 1_000_000);
     }
 }

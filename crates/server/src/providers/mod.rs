@@ -170,10 +170,8 @@ fn builtins() -> &'static HashMap<String, Arc<dyn Provider>> {
         })));
 
         // Kilo AI Gateway — OpenAI-compatible aggregator. Anonymous access
-        // works (200 req/hr per IP) for the few :free routes still active; a
-        // Kilo API key raises the limit. Most named "free" routes in the docs
-        // have transitioned to paid ("free period ended") — probe before
-        // adding catalog rows.
+        // works for rows marked isFree by the gateway catalog, including the
+        // kilo-auto/free router; a Kilo API key raises the limit.
         register(openai_compat(
             "kilo",
             "Kilo Gateway",
@@ -182,9 +180,9 @@ fn builtins() -> &'static HashMap<String, Arc<dyn Provider>> {
 
         // Pollinations — OpenAI-compatible, anonymous tier. The chat
         // completions endpoint lives at `/openai/v1/chat/completions` (NOT
-        // `/v1/...` — the `/openai` prefix is mandatory). Public model list
-        // returns one anonymous model (`openai-fast` = GPT-OSS 20B on OVH,
-        // tools=true).
+        // `/v1/...` — the `/openai` prefix is mandatory). The public catalog
+        // exposes the anonymous `openai-fast` alias; its upstream backend can
+        // change over time, so do not hard-code a model identity or context.
         register(openai_compat(
             "pollinations",
             "Pollinations",

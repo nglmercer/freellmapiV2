@@ -13,6 +13,8 @@ pub fn provider_to_platform_map() -> HashMap<&'static str, Option<&'static str>>
     m.insert("cohere", Some("cohere"));
     m.insert("sambanova", Some("sambanova"));
     m.insert("kilo", Some("kilo"));
+    m.insert("pollinations", Some("pollinations"));
+    m.insert("llm7", Some("llm7"));
     m.insert("together", None);
     m.insert("aimlapi", None);
     m.insert("novita", None);

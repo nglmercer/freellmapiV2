@@ -1,5 +1,5 @@
 use super::{matching::MatchIndex, metrics, sources, types::*};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(include_str!("schema.sql"))?;
@@ -52,7 +52,11 @@ pub fn ingest(
 ) -> rusqlite::Result<SyncResult> {
     crate::services::rankings::enrich::ensure_identity_registry(conn)?;
     let index = MatchIndex::load(conn)?;
-    let tx = conn.transaction()?;
+    // Start as a write transaction. A deferred transaction would begin as a
+    // read snapshot, after which another writer can make the first INSERT fail
+    // immediately with SQLITE_BUSY_SNAPSHOT ("database is locked") instead of
+    // honoring the busy timeout.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut result = SyncResult {
         source: source.into(),
         status: "fetched".into(),

@@ -276,8 +276,15 @@ pub async fn chat_completions(body: Bytes) -> Response {
     let estimated_total = estimated_input_tokens + options.max_tokens.unwrap_or(1000);
 
     // Resolve preferred model: use requested model if specified, sticky
-    // session for auto.
+    // session for auto. An explicit model choice may be forwarded when the
+    // catalog lacks context evidence; automatic fallback remains conservative.
     let is_specific_model = !is_auto_model(requested_model.as_ref()) && requested_model.is_some();
+    let mut routing_policy = crate::services::model_metadata::routing::RoutingPolicy::from_request(
+        &raw,
+        estimated_input_tokens,
+        options.max_tokens.unwrap_or(1000),
+    );
+    routing_policy.allow_unknown_context = is_specific_model;
     let mut preferred_model: Option<i64> = None;
     if is_auto_model(requested_model.as_ref()) {
         preferred_model = get_sticky_model(&messages);
@@ -306,14 +313,9 @@ pub async fn chat_completions(body: Bytes) -> Response {
                 );
             }
             Some(id) => {
-                let policy = crate::services::model_metadata::routing::RoutingPolicy::from_request(
-                    &raw,
-                    estimated_input_tokens,
-                    options.max_tokens.unwrap_or(1000),
-                );
                 let decision = {
                     let conn = db().lock().await;
-                    crate::services::model_metadata::routing::evaluate(&conn, id, &policy)
+                    crate::services::model_metadata::routing::evaluate(&conn, id, &routing_policy)
                 };
                 if let Ok(decision) = decision {
                     let missing: Vec<String> = decision
@@ -356,11 +358,7 @@ pub async fn chat_completions(body: Bytes) -> Response {
                     None
                 },
                 preferred_model,
-                &crate::services::model_metadata::routing::RoutingPolicy::from_request(
-                    &raw,
-                    estimated_input_tokens,
-                    options.max_tokens.unwrap_or(1000),
-                ),
+                &routing_policy,
             )
         };
         let route = match route {

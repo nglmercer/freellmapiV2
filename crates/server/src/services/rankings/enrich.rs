@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::db::connection::db;
@@ -246,7 +246,10 @@ fn load_performance(
 }
 
 pub(crate) fn ensure_identity_registry(conn: &mut Connection) -> rusqlite::Result<Vec<LocalModel>> {
-    let tx = conn.transaction()?;
+    // This transaction reads before it writes. Use an immediate write lock so
+    // a concurrent file-backed writer cannot turn the first write into
+    // SQLITE_BUSY_SNAPSHOT ("database is locked") after the read snapshot.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let rows: Vec<(i64, String, String, String)> = tx
         .prepare("SELECT id, platform, model_id, display_name FROM models")?
         .query_map([], |row| {

@@ -30,6 +30,8 @@ pub struct OpenAICompatProvider {
     pub capabilities: CapabilitySet,
 }
 
+pub(crate) const ANONYMOUS_KEY: &str = "anonymous";
+
 pub struct OpenAICompatOptions {
     pub platform: String,
     pub name: String,
@@ -56,6 +58,26 @@ impl OpenAICompatProvider {
             validate_url: opts.validate_url,
             timeout_ms: opts.timeout_ms,
         }
+    }
+
+    /// Adds provider authentication unless the stored credential is the
+    /// dashboard's explicit anonymous-access sentinel. Some anonymous
+    /// providers (notably LLM7) treat any bearer token as an account key, so
+    /// sending the sentinel upstream would incorrectly consume a nonexistent
+    /// account's quota instead of using the IP-based anonymous quota.
+    pub(crate) fn authorize(
+        &self,
+        req: reqwest::RequestBuilder,
+        api_key: &str,
+    ) -> reqwest::RequestBuilder {
+        let mut req = req;
+        if api_key != ANONYMOUS_KEY {
+            req = req.header("Authorization", format!("Bearer {api_key}"));
+        }
+        for (k, v) in &self.extra_headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        req
     }
 
     fn body(
@@ -105,13 +127,12 @@ impl OpenAICompatProvider {
         api_key: &str,
         body: serde_json::Value,
     ) -> Result<reqwest::Response, ProviderError> {
-        let mut req = super::base::http_client()
-            .post(format!("{}/chat/completions", self.base_url))
-            .header("Authorization", format!("Bearer {api_key}"))
+        let req = self
+            .authorize(
+                super::base::http_client().post(format!("{}/chat/completions", self.base_url)),
+                api_key,
+            )
             .header("Content-Type", "application/json");
-        for (k, v) in &self.extra_headers {
-            req = req.header(k.as_str(), v.as_str());
-        }
         let res = send_request(req.json(&body), Some(self.timeout_ms)).await?;
         Ok(res)
     }
@@ -267,13 +288,52 @@ impl Provider for OpenAICompatProvider {
             .validate_url
             .clone()
             .unwrap_or_else(|| format!("{}/models", self.base_url));
-        let mut req = super::base::http_client()
-            .get(&url)
-            .header("Authorization", format!("Bearer {api_key}"));
-        for (k, v) in &self.extra_headers {
-            req = req.header(k.as_str(), v.as_str());
-        }
+        let req = self.authorize(super::base::http_client().get(&url), api_key);
         let res = send_request(req, Some(10000)).await?;
         Ok(res.status().as_u16() != 401 && res.status().as_u16() != 403)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider() -> OpenAICompatProvider {
+        OpenAICompatProvider::new(OpenAICompatOptions {
+            platform: "test".into(),
+            name: "Test".into(),
+            base_url: "https://example.test/v1".into(),
+            extra_headers: vec![("X-Provider".into(), "yes".into())],
+            validate_url: None,
+            timeout_ms: 1000,
+        })
+    }
+
+    #[test]
+    fn anonymous_sentinel_omits_upstream_authorization() {
+        let req = provider()
+            .authorize(
+                super::super::base::http_client().get("https://example.test/v1/models"),
+                ANONYMOUS_KEY,
+            )
+            .build()
+            .unwrap();
+        assert!(req.headers().get("Authorization").is_none());
+        assert_eq!(req.headers().get("X-Provider").unwrap(), "yes");
+    }
+
+    #[test]
+    fn real_keys_still_send_upstream_authorization() {
+        let req = provider()
+            .authorize(
+                super::super::base::http_client().get("https://example.test/v1/models"),
+                "real-key",
+            )
+            .build()
+            .unwrap();
+        assert_eq!(
+            req.headers().get("Authorization").unwrap(),
+            "Bearer real-key"
+        );
     }
 }

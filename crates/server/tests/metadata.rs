@@ -393,6 +393,53 @@ async fn routing_rejects_unknown_caps_cost_context_and_paid_fallback() {
     assert!(d.score.is_none());
 }
 #[tokio::test]
+async fn explicit_model_policy_allows_unknown_context_while_auto_policy_rejects_it() {
+    let _app = common::setup().await;
+    let conn = db().lock().await;
+    conn.execute(
+        "INSERT INTO models(platform,model_id,display_name,intelligence_rank,speed_rank,context_window,free_tier,enabled,source,supported_features) VALUES('pollinations','unknown-context-model','Unknown Context',99,99,NULL,1,1,'getmodelsapi','[\"chat\",\"tools\"]')",
+        [],
+    )
+    .unwrap();
+    let id = conn.last_insert_rowid();
+    let (encrypted, iv, tag) = server::crypto::encrypt("anonymous");
+    conn.execute(
+        "INSERT INTO api_keys(platform,label,encrypted_key,iv,auth_tag,status,enabled) VALUES('pollinations','anonymous',?1,?2,?3,'healthy',1)",
+        rusqlite::params![encrypted, iv, tag],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO fallback_config(model_db_id,priority,manual_priority,enabled) VALUES(?1,1,1,1)",
+        [id],
+    )
+    .unwrap();
+
+    let automatic = RoutingPolicy {
+        input_tokens: 100,
+        output_tokens: 10,
+        required_capabilities: vec!["tools".into()],
+        ..Default::default()
+    };
+    let automatic_decision = routing::evaluate(&conn, id, &automatic).unwrap();
+    assert!(!automatic_decision.eligible);
+    assert!(automatic_decision
+        .rejection_reasons
+        .contains(&"insufficientOrUnknownContext".to_string()));
+
+    let explicit = RoutingPolicy {
+        allow_unknown_context: true,
+        ..automatic
+    };
+    let explicit_decision = routing::evaluate(&conn, id, &explicit).unwrap();
+    assert_eq!(
+        explicit_decision.rejection_reasons,
+        Vec::<String>::new(),
+        "explicit decisions should only bypass unknown context"
+    );
+    assert!(explicit_decision.eligible);
+}
+
+#[tokio::test]
 async fn telemetry_without_decode_timing_does_not_fabricate_tps() {
     let _app = common::setup().await;
     use server::services::telemetry::*;

@@ -14,6 +14,11 @@ pub struct RoutingPolicy {
     pub free_only: bool,
     pub max_cost_usd: Option<f64>,
     pub weights: Option<Weights>,
+    /// Explicitly requested models may be forwarded when the catalog has no
+    /// context evidence; auto routing keeps unknown-context rows ineligible.
+    /// This is internal behavior rather than a public routing-policy field.
+    #[serde(skip)]
+    pub allow_unknown_context: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -167,15 +172,16 @@ fn normalized(n: Option<f64>, scale: f64) -> Option<f64> {
         .map(|n| n / (n + scale))
 }
 pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Result<Decision> {
-    let (platform, model, enabled, free, context, source): (
+    let (platform, model, enabled, free, context, source, supported_features): (
         String,
         String,
         bool,
         bool,
         Option<i64>,
         String,
+        Option<String>,
     ) = conn.query_row(
-        "SELECT platform,model_id,enabled,free_tier,context_window,source FROM models WHERE id=?1",
+        "SELECT platform,model_id,enabled,free_tier,context_window,source,supported_features FROM models WHERE id=?1",
         [id],
         |r| {
             Ok((
@@ -185,9 +191,14 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
+                r.get(6)?,
             ))
         },
     )?;
+    let catalog_features: Vec<String> = supported_features
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
     let metrics = persistence::metrics_for(conn, id)?;
     let mut reasons = Vec::new();
     let strategy = p
@@ -258,25 +269,36 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         reasons.push("providerNotAllowed".into());
     }
     for capability in &p.required_capabilities {
-        if metric(
+        let metadata_support = metric(
             &metrics,
             &format!("capability.{capability}"),
             "providerDeployment",
         )
         .and_then(|m| m.pointer("/value/value"))
-        .and_then(Value::as_bool)
-            != Some(true)
-        {
+        .and_then(Value::as_bool);
+        // Discovery catalogs are machine-readable provider evidence too. They
+        // can satisfy a missing metadata observation, but an explicit false
+        // metadata value remains authoritative for the deployment. Only exact
+        // capability names are accepted: legacy modality labels such as
+        // `audio`/`video` do not distinguish input support from output or a
+        // different endpoint.
+        let catalog_support = metadata_support.is_none()
+            && catalog_features.iter().any(|feature| feature == capability);
+        if metadata_support != Some(true) && !catalog_support {
             reasons.push(format!("capability:{capability}:unsupportedOrUnknown"));
         }
     }
     let effective_context = number(&metrics, "context.total", "providerDeployment")
         .or_else(|| context.map(|n| n as f64));
-    if (p.input_tokens > 0 || p.output_tokens > 0)
-        && effective_context
-            .is_none_or(|c| c < p.input_tokens.saturating_add(p.output_tokens) as f64)
-    {
-        reasons.push("insufficientOrUnknownContext".into());
+    if p.input_tokens > 0 || p.output_tokens > 0 {
+        let required = p.input_tokens.saturating_add(p.output_tokens) as f64;
+        let reject = match effective_context {
+            Some(context) => context < required,
+            None => !p.allow_unknown_context,
+        };
+        if reject {
+            reasons.push("insufficientOrUnknownContext".into());
+        }
     }
     if number(&metrics, "context.output", "providerDeployment")
         .is_some_and(|c| c < p.output_tokens as f64)
@@ -418,6 +440,7 @@ pub fn configured_policy(conn: &Connection, request: &RoutingPolicy) -> RoutingP
         .unwrap_or_default();
     base.input_tokens = request.input_tokens;
     base.output_tokens = request.output_tokens;
+    base.allow_unknown_context = request.allow_unknown_context;
     base.free_only |= request.free_only;
     if request.strategy.is_some() {
         base.strategy = request.strategy.clone();

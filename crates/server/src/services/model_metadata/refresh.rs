@@ -448,6 +448,57 @@ mod tests {
         let _ = std::fs::remove_file(path_string);
     }
     #[tokio::test]
+    async fn concurrent_file_ingests_serialize_instead_of_lock_failing() {
+        let path_string = ingest_test_path("concurrent");
+        create_ingest_test_schema(&path_string);
+        let rows_for = |source: &str, prefix: &str| {
+            (0..1_000)
+                .map(|index| {
+                    let mut row = test_observation(source);
+                    row.source_model_id = format!("{prefix}-{index}");
+                    row.model_id = row.source_model_id.clone();
+                    row
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let first_path = path_string.clone();
+        let first = tokio::spawn(async move {
+            persist_file_off_runtime(
+                first_path,
+                "models-dev",
+                rows_for("models-dev", "first"),
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let second_path = path_string.clone();
+        let second = tokio::spawn(async move {
+            persist_file_off_runtime(second_path, "litellm", rows_for("litellm", "second"), None)
+                .await
+        });
+
+        let first = first.await.unwrap().expect("first ingest should complete");
+        let second = second
+            .await
+            .unwrap()
+            .expect("second ingest should complete");
+        assert_eq!(first.status, "fetched", "{first:?}");
+        assert_eq!(second.status, "fetched", "{second:?}");
+        let conn = rusqlite::Connection::open(&path_string).unwrap();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM model_metadata_observations",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 2_000);
+        let _ = std::fs::remove_file(path_string);
+    }
+
+    #[tokio::test]
     async fn shutdown_scopes_file_ingest_without_partial_writes() {
         let path_string = ingest_test_path("interrupt");
         create_ingest_test_schema(&path_string);
