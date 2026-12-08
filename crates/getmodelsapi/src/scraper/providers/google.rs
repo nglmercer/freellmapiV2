@@ -66,11 +66,11 @@ fn extract_cards(markdown: &str) -> Vec<CardData> {
     let detailed =
         Regex::new(r#"(?s)\{% card\s+([^%]*variant="model-card"[^%]*)%\}(.*?)\{% /card %\}"#)
             .unwrap();
+    let model_code = Regex::new(r"\*Model code\* \*\*([^*]+)\*\*").unwrap();
     for caps in detailed.captures_iter(markdown) {
         let attrs = template_attrs(&caps[1]);
         let body = &caps[2];
-        let Some(id) = Regex::new(r"\*Model code\* \*\*([^*]+)\*\*")
-            .unwrap()
+        let Some(id) = model_code
             .captures(body)
             .map(|caps| caps[1].trim().to_string())
         else {
