@@ -1,4 +1,4 @@
-use freellmapi::{models, Config, ServerBuilder};
+use freellmapi::{models, Config, ServerBuilder, ServerError};
 
 #[tokio::test]
 async fn embedded_server_serves_http_and_shuts_down() {
@@ -14,6 +14,18 @@ async fn embedded_server_serves_http_and_shuts_down() {
     config.server.port = 0;
     config.database.path = Some(data_dir.join("embedded.db"));
     config.logging.enabled = false;
+
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut occupied_config = config.clone();
+    occupied_config.server.port = occupied.local_addr().unwrap().port();
+    let occupied_result = ServerBuilder::new(occupied_config)
+        .with_logging(false)
+        .with_process_signals(false)
+        .with_background_tasks(false)
+        .start()
+        .await;
+    assert!(matches!(occupied_result, Err(ServerError::Io(_))));
+    drop(occupied);
 
     let first = ServerBuilder::new(config.clone())
         .with_logging(false)

@@ -115,19 +115,21 @@ impl ServerBuilder {
     /// and returns once the HTTP server is ready to accept connections.
     pub async fn start(self) -> Result<ServerHandle, ServerError> {
         self.config.validate().map_err(ServerError::InvalidConfig)?;
-        crate::config::init_with(self.config.clone()).map_err(ServerError::ConfigInit)?;
-        if self.initialize_logging {
-            crate::logger::init();
-        }
 
-        // Bind before mutating process-wide database/auth state so a port
-        // conflict does not leave a partially initialized embedded server.
+        // Bind before installing process-wide configuration or mutating
+        // database/auth state. A port conflict must not poison a later retry
+        // with a different port.
         let listener = tokio::net::TcpListener::bind((
             self.config.server.bind_address.as_str(),
             self.config.server.port,
         ))
         .await?;
         let local_addr = listener.local_addr()?;
+
+        crate::config::init_with(self.config.clone()).map_err(ServerError::ConfigInit)?;
+        if self.initialize_logging {
+            crate::logger::init();
+        }
 
         crate::db::init_db(None)?;
         crate::db::run_in_transaction(|conn| {
