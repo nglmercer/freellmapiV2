@@ -195,7 +195,7 @@ export default function PlaygroundPage() {
     ? t('playground.autoModel')
     : availableModels.find(m => m.modelId === selectedModel)?.displayName ?? selectedModel
 
-  const fallbackLabel = t('playground.usingModelPrompt', { model: <span className="text-foreground">{activeModelLabel}</span> })
+  const fallbackLabel = t('playground.usingModelPrompt', { model: activeModelLabel })
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)]">
