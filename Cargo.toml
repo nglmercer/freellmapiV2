@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/freellmapi", "crates/getmodelsapi", "crates/server"]
+members = [
+    "crates/env",
+    "crates/freellmapi",
+    "crates/getmodelsapi",
+    "crates/server",
+    "crates/tray",
+]
 
 [workspace.package]
 version = "0.1.0"

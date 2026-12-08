@@ -7,6 +7,8 @@ FreeLLMAPI is a Rust backend with an OpenAI-compatible API and a React/Vite admi
 - `crates/freellmapi` — public Rust embedding facade for the proxy lifecycle and model discovery.
 - `crates/server` — Rust HTTP server implementation, provider adapters, routing, SQLite persistence, health checks, analytics, and graceful shutdown.
 - `crates/getmodelsapi` — Rust model discovery, scraping, filtering, enrichment, caching, and serialization.
+- `crates/tray` — lightweight native desktop tray launcher, kept separate so tray builds do not compile the server dependency tree.
+- `crates/env` — small shared runtime path-discovery crate used by the server and tray launcher.
 - `client` — React/Vite/TypeScript dashboard.
 - `shared` — TypeScript types shared with the dashboard.
 

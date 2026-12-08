@@ -35,11 +35,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: rust-release-${{ runner.os }}
 
       - name: Build release binaries
         run: |
           cargo build --release -p server --bin server --bin freellmapi-cli
-          cargo build --release -p server --bin freellmapi-tray --features desktop-tray
+          cargo build --release -p freellmapi-tray
 
       - name: Package Linux archive
         shell: bash
@@ -126,11 +128,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: rust-release-${{ runner.os }}
 
       - name: Build release binaries
         run: |
           cargo build --release -p server --bin server --bin freellmapi-cli
-          cargo build --release -p server --bin freellmapi-tray --features desktop-tray
+          cargo build --release -p freellmapi-tray
 
       - name: Package Windows archive
         shell: pwsh
@@ -155,7 +159,8 @@ jobs:
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/freellmapi-windows-x86_64.zip" -Force
           $archive = "dist/freellmapi-windows-x86_64.zip"
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
-          "$hash  freellmapi-windows-x86_64.zip" | Set-Content "dist/freellmapi-windows-x86_64.zip.sha256" -Encoding ascii
+          # GNU sha256sum expects LF line endings; Set-Content would append CRLF.
+          [System.IO.File]::WriteAllText("dist/freellmapi-windows-x86_64.zip.sha256", "$hash  freellmapi-windows-x86_64.zip`n")
           Remove-Item $stage -Recurse -Force
 
       - name: Smoke test packaged server

@@ -12,7 +12,7 @@
     "build:server": "cargo build --release -p server",
     "build:client": "cd client && npm run build",
     "dev:client": "cd client && npm run dev",
-    "build:desktop": "npm run build:client && cargo build --release -p server --bin server --bin freellmapi-tray --features desktop-tray",
+    "build:desktop": "npm run build:client && cargo build --release -p server --bin server && cargo build --release -p freellmapi-tray",
     "demo": "npm run build:client && cargo build -p server && npm run demo:run",
     "demo:run": "node demo/run-demo.mjs",
     "demo:install": "playwright install chromium"

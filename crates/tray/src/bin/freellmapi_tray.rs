@@ -650,7 +650,7 @@ fn static_dir(executable: &Path) -> Result<PathBuf, Box<dyn Error>> {
         candidates.push(parent.join("resources/client/dist"));
         candidates.push(parent.join("../resources/client/dist"));
     }
-    candidates.push(server::env::project_root().join("client/dist"));
+    candidates.push(freellmapi_env::project_root().join("client/dist"));
 
     candidates
         .into_iter()
@@ -680,7 +680,7 @@ fn server_binary(executable: &Path) -> Result<PathBuf, Box<dyn Error>> {
         candidates.push(parent.join(packaged_server_executable_name()));
         candidates.push(parent.join(server_executable_name()));
     }
-    let root = server::env::project_root();
+    let root = freellmapi_env::project_root();
     candidates.push(root.join("target/release").join(server_executable_name()));
     candidates.push(root.join("target/debug").join(server_executable_name()));
     candidates
