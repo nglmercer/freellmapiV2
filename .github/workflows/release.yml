@@ -66,7 +66,11 @@ jobs:
           stage="$(realpath dist/freellmapi-linux-x86_64)"
           work="$(mktemp -d)"
           printf '%s\n'             '[server]'             'port = 38131'             'bind_address = "127.0.0.1"'             ''             '[database]'             "path = \"$work/freeapi.db\""             > "$work/config.toml"
-          FREELLMAPI_CONFIG="$work/config.toml" "$stage/freellmapi" >"$work/server.log" 2>&1 &
+          (
+            cd "$work"
+            export FREELLMAPI_CONFIG="$work/config.toml"
+            exec "$stage/freellmapi"
+          ) >"$work/server.log" 2>&1 &
           pid=$!
           ok=0
           for _ in $(seq 1 60); do
