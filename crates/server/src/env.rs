@@ -44,12 +44,12 @@ fn is_project_root(dir: &Path) -> bool {
 }
 
 fn find_project_root(cwd: &Path, executable_dir: Option<&Path>) -> PathBuf {
-    let mut candidates: Vec<&Path> = ancestors(cwd).collect();
-    if let Some(executable_dir) = executable_dir {
-        for dir in ancestors(executable_dir) {
-            if !candidates.contains(&dir) {
-                candidates.push(dir);
-            }
+    let mut candidates: Vec<&Path> = executable_dir
+        .map(|dir| ancestors(dir).collect())
+        .unwrap_or_default();
+    for dir in ancestors(cwd) {
+        if !candidates.contains(&dir) {
+            candidates.push(dir);
         }
     }
     candidates
@@ -92,5 +92,21 @@ mod tests {
         assert_eq!(find_project_root(&outside, Some(&bin)), root);
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn executable_layout_wins_over_an_unrelated_workspace_cwd() {
+        let unique = format!("freellmapi-env-test-cwd-{}", std::process::id());
+        let base = std::env::temp_dir().join(unique);
+        let release = base.join("release");
+        let unrelated = base.join("unrelated");
+        std::fs::create_dir_all(release.join("client/dist")).unwrap();
+        std::fs::create_dir_all(&unrelated).unwrap();
+        std::fs::write(release.join("client/dist/index.html"), "").unwrap();
+        std::fs::write(unrelated.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+
+        assert_eq!(find_project_root(&unrelated, Some(&release)), release);
+
+        let _ = std::fs::remove_dir_all(base);
     }
 }
