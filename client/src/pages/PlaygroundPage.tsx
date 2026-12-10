@@ -26,6 +26,18 @@ function toContent(m: ChatMessage) {
   return buildContent(m.content, m.attachments ?? [])
 }
 
+async function sendTimedChat(body: Record<string, unknown>) {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+  const start = performance.now()
+  const response = await fetch(`${base}/v1/chat/completions`, {
+    method: 'POST',
+    // The dashboard session cookie authorizes the playground.
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return { response, latency: Math.round(performance.now() - start) }
+}
+
 export default function PlaygroundPage() {
   const { t } = useTranslations()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -82,9 +94,6 @@ export default function PlaygroundPage() {
     inputRef.current?.focus()
 
     try {
-      // The dashboard session cookie authorizes the playground; no key is needed.
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-
       const body: Record<string, unknown> = {
         messages: newMessages.map(m => ({ role: m.role, content: toContent(m) })),
         stream: true
@@ -94,15 +103,7 @@ export default function PlaygroundPage() {
         body.provider = deployment.platform
       }
 
-      const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-      const start = performance.now()
-      const res = await fetch(`${base}/v1/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      })
-
-      const latency = Math.round(performance.now() - start)
+      const { response: res, latency } = await sendTimedChat(body)
       const routedVia = res.headers.get('X-Routed-Via')
       const fallbackAttempts = res.headers.get('X-Fallback-Attempts')
 
