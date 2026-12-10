@@ -393,6 +393,12 @@ pub fn route_request_with_policy(
     // Legacy callers with no request constraints retain their context behavior.
     let mut decisions = HashMap::new();
     for (_, _, id, _) in &sorted_chain {
+        if policy
+            .exact_model_db_id
+            .is_some_and(|expected| expected != *id)
+        {
+            continue;
+        }
         if let Ok(d) = crate::services::model_metadata::routing::evaluate(conn, *id, &policy) {
             decisions.insert(*id, d);
         }

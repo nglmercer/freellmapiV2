@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { platformInfo } from '@/lib/platforms'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader } from '@/components/page-header'
@@ -30,7 +31,8 @@ export default function PlaygroundPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [selectedModel, setSelectedModel] = useState<string>('auto')
+  const [selectedProvider, setSelectedProvider] = useState('auto')
+  const [selectedModel, setSelectedModel] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [attachError, setAttachError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -42,7 +44,26 @@ export default function PlaygroundPage() {
     queryFn: () => apiFetch('/api/fallback'),
   })
 
-  const availableModels = fallbackEntries.filter(e => e.keyCount > 0 && e.enabled)
+  const { data: customProviders = [] } = useQuery<Array<{ id: number; name: string }>>({
+    queryKey: ['custom-providers'],
+    queryFn: () => apiFetch('/api/providers'),
+  })
+  const providerLabel = (provider: string) => platformInfo(provider)?.label
+    ?? customProviders.find(p => `custom:${p.id}` === provider)?.name
+    ?? provider
+
+  const availableModels = fallbackEntries.filter(e => e.enabled)
+  const providers = [...new Set(availableModels.map(m => m.platform))]
+    .sort((a, b) => providerLabel(a).localeCompare(providerLabel(b)))
+  const providerModels = availableModels.filter(m => m.platform === selectedProvider)
+  const deployment = providerModels.find(m => m.modelId === selectedModel)
+  const canSend = selectedProvider === 'auto' || Boolean(deployment)
+
+  function selectProvider(provider: string) {
+    setSelectedProvider(provider)
+    const models = availableModels.filter(m => m.platform === provider)
+    setSelectedModel(models.length === 1 ? models[0].modelId : '')
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -50,7 +71,7 @@ export default function PlaygroundPage() {
 
   const handleSend = async () => {
     const text = input.trim()
-    if ((!text && attachments.length === 0) || loading) return
+    if ((!text && attachments.length === 0) || loading || !canSend) return
 
     const userMsg: ChatMessage = { role: 'user', content: text, attachments }
     const newMessages = [...messages, userMsg]
@@ -68,25 +89,33 @@ export default function PlaygroundPage() {
         messages: newMessages.map(m => ({ role: m.role, content: toContent(m) })),
         stream: true
       }
-      if (selectedModel !== 'auto') body.model = selectedModel
+      if (deployment) {
+        body.model = deployment.modelId
+        body.provider = deployment.platform
+      }
 
       const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-      const start = Date.now()
+      const start = performance.now()
       const res = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
       })
 
-      const latency = Date.now() - start
+      const latency = Math.round(performance.now() - start)
       const routedVia = res.headers.get('X-Routed-Via')
       const fallbackAttempts = res.headers.get('X-Fallback-Attempts')
 
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }))
+        const err = await res.json().catch(() => null)
+        const upstream = err?.error?.upstream_status
+        const status = Number.isInteger(upstream) ? upstream : res.status
+        const detail = typeof err?.error?.message === 'string'
+          ? err.error.message
+          : t('playground.unknownError')
         setMessages([...newMessages, {
           role: 'assistant',
-          content: t('playground.error', { message: err.error?.message ?? t('playground.unknownError') }),
+          content: t('playground.error', { message: `HTTP ${status}: ${detail}` }),
         }])
         return
       }
@@ -95,7 +124,7 @@ export default function PlaygroundPage() {
       if (!reader) throw new Error('No response body')
 
       const decoder = new TextDecoder()
-      const assistantMsg: ChatMessage = {
+      let assistantMsg: ChatMessage = {
         role: 'assistant',
         content: '',
         meta: {
@@ -128,34 +157,34 @@ export default function PlaygroundPage() {
             break
           }
 
+          let data
           try {
-            const data = JSON.parse(dataStr)
-            const content = data.choices?.[0]?.delta?.content ?? ''
-            if (content) {
-              assistantMsg.content += content
-              setMessages(msgs => {
-                const updated = [...msgs]
-                updated[updated.length - 1] = { ...assistantMsg }
-                return updated
-              })
-            }
-            if (data._routed_via) {
-              assistantMsg.meta = {
-                ...assistantMsg.meta,
-                platform: data._routed_via.platform,
-                model: data._routed_via.model,
-              }
-              setMessages(msgs => {
-                const updated = [...msgs]
-                updated[updated.length - 1] = { ...assistantMsg }
-                return updated
-              })
-            }
+            data = JSON.parse(dataStr)
           } catch (e) {
             console.error('Error parsing SSE chunk', e)
+            continue
+          }
+          if (data?.error) {
+            throw new Error(data.error.message ?? t('playground.unknownError'))
+          }
+          const content = data?.choices?.[0]?.delta?.content ?? ''
+          const route = data?._routed_via
+          if (content || route) {
+            assistantMsg = {
+              ...assistantMsg,
+              content: assistantMsg.content + content,
+              meta: route ? {
+                ...assistantMsg.meta,
+                platform: route.platform,
+                model: route.model,
+              } : assistantMsg.meta,
+            }
+            const message = assistantMsg
+            setMessages(msgs => [...msgs.slice(0, -1), message])
           }
         }
       }
+      if (!isDone) throw new Error(t('playground.incompleteStream'))
     } catch (e) {
       const err = e instanceof Error ? e : new Error(String(e))
       setMessages(msgs => {
@@ -191,11 +220,13 @@ export default function PlaygroundPage() {
     inputRef.current?.focus()
   }
 
-  const activeModelLabel = selectedModel === 'auto'
+  const activeModelLabel = selectedProvider === 'auto'
     ? t('playground.autoModel')
-    : availableModels.find(m => m.modelId === selectedModel)?.displayName ?? selectedModel
+    : deployment?.displayName
 
-  const fallbackLabel = t('playground.usingModelPrompt', { model: activeModelLabel })
+  const fallbackLabel = activeModelLabel
+    ? t('playground.usingModelPrompt', { model: activeModelLabel })
+    : t('playground.chooseModel')
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)]">
@@ -204,22 +235,29 @@ export default function PlaygroundPage() {
         description={t('playground.description')}
         actions={
           <>
-            <Select value={selectedModel} onValueChange={(v) => setSelectedModel(v ?? 'auto')}>
-              <SelectTrigger className="w-[260px]">
+            <Select value={selectedProvider} onValueChange={(v) => selectProvider(v ?? 'auto')} disabled={loading}>
+              <SelectTrigger aria-label={t('playground.providerLabel')} className="max-w-full sm:w-[180px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="auto">{t('playground.autoModel')}</SelectItem>
-                {availableModels.map(m => (
-                  <SelectItem key={m.modelDbId} value={m.modelId}>
-                    <span className="flex items-center gap-2">
-                      <span>{m.displayName}</span>
-                      <span className="text-xs text-muted-foreground">{m.platform}</span>
-                    </span>
-                  </SelectItem>
+                {providers.map(provider => (
+                  <SelectItem key={provider} value={provider}>{providerLabel(provider)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {selectedProvider !== 'auto' && (
+              <Select value={selectedModel || null} onValueChange={(v) => setSelectedModel(v ?? '')} disabled={loading}>
+                <SelectTrigger aria-label={t('playground.modelLabel')} className="max-w-full sm:w-[220px]">
+                  <SelectValue placeholder={t('playground.chooseModel')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {providerModels.map(m => (
+                    <SelectItem key={m.modelDbId} value={m.modelId}>{m.displayName}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             {messages.length > 0 && (
               <Button variant="outline" size="sm" onClick={handleClear}>
                 {t('playground.clear')}
@@ -351,7 +389,7 @@ export default function PlaygroundPage() {
             >
               {t('playground.attach')}
             </Button>
-            <Button onClick={handleSend} disabled={loading || (!input.trim() && attachments.length === 0)} size="default">
+            <Button onClick={handleSend} disabled={loading || !canSend || (!input.trim() && attachments.length === 0)} size="default">
               {loading ? t('playground.sending') : t('playground.send')}
             </Button>
           </div>

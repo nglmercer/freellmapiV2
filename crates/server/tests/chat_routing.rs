@@ -14,6 +14,26 @@ use serde_json::{json, Value};
 async fn mock_chat(body: Bytes) -> axum::response::Response {
     let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let model = req["model"].as_str().unwrap_or_default().to_string();
+    assert!(req.get("provider").is_none(), "the selector is proxy-local");
+    if model == "probe-empty-stream" {
+        return (
+            [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+            "",
+        )
+            .into_response();
+    }
+    if model == "probe-rate-limit" || model == "probe-missing-api" || model == "probe-auth" {
+        let status = match model.as_str() {
+            "probe-rate-limit" => StatusCode::TOO_MANY_REQUESTS,
+            "probe-missing-api" => StatusCode::NOT_FOUND,
+            _ => StatusCode::UNAUTHORIZED,
+        };
+        return (
+            status,
+            axum::Json(json!({"error": {"message": "mock provider was reached"}})),
+        )
+            .into_response();
+    }
     if model.contains("paid") {
         return (
             StatusCode::PAYMENT_REQUIRED,
@@ -52,9 +72,10 @@ async fn start_mock() -> String {
 async fn add_provider(base_url: &str) -> String {
     let (encrypted, iv, tag) = server::crypto::encrypt("chat-key");
     let conn = server::db::connection::db().lock().await;
+    let name = format!("chat-mock-{}", rand::random::<u64>());
     conn.execute(
-        "INSERT INTO custom_providers (name, base_url, enabled, capabilities) VALUES ('chat-mock', ?1, 1, '[\"chat\"]')",
-        rusqlite::params![base_url],
+        "INSERT INTO custom_providers (name, base_url, enabled, capabilities) VALUES (?1, ?2, 1, '[\"chat\"]')",
+        rusqlite::params![name, base_url],
     )
     .unwrap();
     let platform = format!("custom:{}", conn.last_insert_rowid());
@@ -134,4 +155,98 @@ async fn auto_routing_falls_back_past_out_of_credits_candidate() {
         .as_str()
         .unwrap_or_default();
     assert!(content.contains("answer from"), "{content}");
+}
+
+async fn pinned(
+    app: &common::TestApp,
+    provider: &str,
+    model: &str,
+    stream: bool,
+) -> common::TestResponse {
+    common::post_json(
+        &app.app,
+        "/v1/chat/completions",
+        &app.api_key,
+        json!({"provider": provider, "model": model, "stream": stream,
+               "messages": [{"role": "user", "content": "hi"}]}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn provider_resolves_duplicate_model_ids_to_exact_deployment() {
+    let app = common::setup().await;
+    let base = start_mock().await;
+    let a = add_provider(&base).await;
+    let b = add_provider(&base).await;
+    let model = "shared/model";
+    add_model(&a, model, 0).await;
+    add_model(&b, model, 1).await;
+
+    for provider in [&a, &b] {
+        let res = pinned(&app, provider, model, false).await;
+        common::expect_status(&res, StatusCode::OK);
+        assert_eq!(
+            res.headers["x-routed-via"].to_str().unwrap(),
+            format!("{provider}/{model}")
+        );
+        assert!(!res.headers.contains_key("x-fallback-attempts"));
+    }
+    let res = pinned(&app, "not-configured", model, false).await;
+    common::expect_status(&res, StatusCode::NOT_FOUND);
+    let res = pinned(&app, &b, "auto", false).await;
+    common::expect_status(&res, StatusCode::BAD_REQUEST);
+
+    server::db::db()
+        .lock()
+        .await
+        .execute("UPDATE api_keys SET enabled = 0 WHERE platform = ?1", [&b])
+        .unwrap();
+    let res = pinned(&app, &b, model, false).await;
+    common::expect_status(&res, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.body["error"]["type"], "provider_configuration_error");
+    assert!(!res.headers.contains_key("x-routed-via"));
+}
+
+#[tokio::test]
+async fn pinned_requests_distinguish_quota_auth_endpoint_and_empty_stream() {
+    let app = common::setup().await;
+    let provider = add_provider(&start_mock().await).await;
+    for (model, upstream, status, kind) in [
+        (
+            "probe-rate-limit",
+            Some(429),
+            StatusCode::TOO_MANY_REQUESTS,
+            "provider_rate_limit_error",
+        ),
+        (
+            "probe-missing-api",
+            Some(404),
+            StatusCode::BAD_GATEWAY,
+            "provider_endpoint_error",
+        ),
+        (
+            "probe-auth",
+            Some(401),
+            StatusCode::BAD_GATEWAY,
+            "provider_authentication_error",
+        ),
+        (
+            "probe-empty-stream",
+            None,
+            StatusCode::BAD_GATEWAY,
+            "provider_error",
+        ),
+    ] {
+        add_model(&provider, model, 0).await;
+        let res = pinned(&app, &provider, model, true).await;
+        common::expect_status(&res, status);
+        assert_eq!(res.body["error"]["type"], kind);
+        assert_eq!(res.body["error"]["upstream_status"], json!(upstream));
+        assert_eq!(
+            res.headers["x-routed-via"].to_str().unwrap(),
+            format!("{provider}/{model}")
+        );
+        assert!(!res.headers.contains_key("x-fallback-attempts"));
+    }
 }
