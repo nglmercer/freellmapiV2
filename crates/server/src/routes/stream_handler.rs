@@ -8,7 +8,7 @@ use crate::providers::base::{ChunkReceiver, ProviderError};
 use crate::services::ratelimit::{record_tokens, set_sticky_model};
 use crate::services::router::{record_success, RouteResult};
 use crate::services::telemetry::{record_observation, ObservationOutcome, RuntimeObservation};
-use crate::types::{ChatCompletionChunk, ChatMessage, CompletionOptions};
+use crate::types::{ChatCompletionChunk, ChatMessage, CompletionOptions, TokenUsage};
 
 fn sse_headers(platform_model: String, attempt: i64) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -52,15 +52,13 @@ pub async fn handle_streaming_completion(
 
     // Pre-stream handshake: try to get the first chunk before the SSE body
     // starts. If this errors, propagate for retry.
-    let (first_chunk, stream_id, first_chunk_ttft_ms) = match rx.recv().await {
-        Some(Ok(chunk)) => {
-            let id = chunk.id.clone();
-            let ttft_ms = chrono::Utc::now().timestamp_millis() - start;
-            (Some(chunk), Some(id), Some(ttft_ms))
-        }
+    let first_chunk = match rx.recv().await {
+        Some(Ok(chunk)) => chunk,
         Some(Err(err)) => return Err(err),
         None => return Err(ProviderError::new("Provider returned an empty chat stream")),
     };
+    let first_chunk_ttft_ms = Some(chrono::Utc::now().timestamp_millis() - start);
+    let stream_id = first_chunk.id.clone();
 
     let include_usage = options
         .stream_options
@@ -76,116 +74,100 @@ pub async fn handle_streaming_completion(
 
     let body = async_stream::stream! {
         let mut total_output_tokens: i64 = 0;
-        let mut stream_started = false;
-        // Providers may send authoritative usage in a final chunk. Keep that
-        // separate from the character-based compatibility estimate below.
-        let mut observed_output_tokens: Option<i64> = first_chunk
-            .as_ref()
-            .and_then(|chunk| chunk.usage.as_ref())
-            .map(|usage| usage.completion_tokens)
-            .filter(|tokens| *tokens > 0);
-
-        // Write the pre-fetched first chunk (if any)
-        if let Some(ref first) = first_chunk {
-            stream_started = true;
-            total_output_tokens +=
-                (chunk_delta_text(first).chars().count() as f64 / 4.0).ceil() as i64;
-            yield Ok::<Bytes, std::io::Error>(sse_line(&serde_json::to_value(first).unwrap()));
-        }
-
-        // Write remaining chunks
-        let mut mid_stream_error: Option<String> = None;
-        while let Some(item) = rx.recv().await {
-            match item {
-                Ok(chunk) => {
-                    if let Some(tokens) = chunk
-                        .usage
-                        .as_ref()
-                        .map(|usage| usage.completion_tokens)
-                        .filter(|tokens| *tokens > 0)
-                    {
-                        observed_output_tokens = Some(tokens);
-                    }
-                    total_output_tokens +=
-                        (chunk_delta_text(&chunk).chars().count() as f64 / 4.0).ceil() as i64;
-                    yield Ok(sse_line(&serde_json::to_value(&chunk).unwrap()));
-                }
+        let mut observed_output_tokens = None;
+        let mut reported_usage = None;
+        let mut choice_finished = false;
+        let mut first_chunk = Some(first_chunk);
+        loop {
+            let item = if let Some(chunk) = first_chunk.take() {
+                Ok(chunk)
+            } else {
+                let Some(item) = rx.recv().await else { break };
+                item
+            };
+            let chunk = match item {
+                Ok(chunk) => chunk,
                 Err(err) => {
-                    mid_stream_error = Some(err.message.clone());
-                    break;
+                    let stream_err = err.message;
+                    tracing::error!("[Proxy] Mid-stream error from {display_name}: {stream_err}");
+                    let payload_err = serde_json::json!({
+                        "error": {
+                            "message": format!("Provider error ({display_name}): stream interrupted"),
+                            "type": "stream_error",
+                        }
+                    });
+                    yield Ok::<Bytes, std::io::Error>(sse_line(&payload_err));
+                    yield Ok(Bytes::from_static(b"data: [DONE]\n\n"));
+                    tracing::info!(
+                        "{platform} {model_id} error {estimated_input_tokens} {total_output_tokens} {} {stream_err}",
+                        chrono::Utc::now().timestamp_millis() - start
+                    );
+                    let _ = record_observation(
+                        &platform,
+                        &model_id,
+                        RuntimeObservation {
+                            outcome: ObservationOutcome::Failure {
+                                status_code: None,
+                                message: stream_err,
+                            },
+                            latency_ms: Some(chrono::Utc::now().timestamp_millis() - start),
+                            ttft_ms: first_chunk_ttft_ms,
+                            output_tokens: observed_output_tokens,
+                            generation_duration_ms: first_chunk_ttft_ms
+                                .map(|ttft| chrono::Utc::now().timestamp_millis() - start - ttft)
+                                .filter(|duration| *duration > 0),
+                        },
+                    )
+                    .await;
+                    return;
+                }
+            };
+            if let Some(usage) = &chunk.usage {
+                if usage.completion_tokens > 0 {
+                    observed_output_tokens = Some(usage.completion_tokens);
+                }
+                if include_usage {
+                    reported_usage = Some(usage.clone());
+                    if chunk.choices.is_empty() {
+                        continue;
+                    }
                 }
             }
-        }
-
-        if let Some(stream_err) = mid_stream_error {
-            if stream_started {
-                tracing::error!("[Proxy] Mid-stream error from {display_name}: {stream_err}");
-                let payload_err = serde_json::json!({
-                    "error": {
-                        "message": format!("Provider error ({display_name}): stream interrupted"),
-                        "type": "stream_error",
-                    }
-                });
-                yield Ok(sse_line(&payload_err));
-                yield Ok(Bytes::from_static(b"data: [DONE]\n\n"));
-                tracing::info!(
-                    "{platform} {model_id} error {estimated_input_tokens} {total_output_tokens} {} {stream_err}",
-                    chrono::Utc::now().timestamp_millis() - start
-                );
-                let _ = record_observation(
-                    &platform,
-                    &model_id,
-                    RuntimeObservation {
-                        outcome: ObservationOutcome::Failure {
-                            status_code: None,
-                            message: stream_err,
-                        },
-                        latency_ms: Some(chrono::Utc::now().timestamp_millis() - start),
-                        ttft_ms: first_chunk_ttft_ms,
-                        // Only provider-reported usage is authoritative. The
-                        // character count above is only for the compatibility
-                        // response usage field, so it must not become a
-                        // fabricated TPS observation.
-                        output_tokens: observed_output_tokens,
-                        generation_duration_ms: first_chunk_ttft_ms
-                            .map(|ttft| chrono::Utc::now().timestamp_millis() - start - ttft)
-                            .filter(|duration| *duration > 0),
-                    },
-                )
-                .await;
-                return;
+            choice_finished |= chunk.choices.iter().any(|choice| {
+                choice.index == 0 && choice.finish_reason.is_some()
+            });
+            total_output_tokens +=
+                (chunk_delta_text(&chunk).chars().count() as f64 / 4.0).ceil() as i64;
+            let mut payload = serde_json::to_value(chunk).unwrap();
+            if include_usage {
+                payload["usage"] = serde_json::Value::Null;
             }
-            // Pre-stream errors are caught by the outer handshake; this
-            // should not be reached.
-            return;
+            yield Ok(sse_line(&payload));
         }
 
-        // Emit usage in final chunk if requested (OpenAI compatibility)
-        let mut final_chunk = serde_json::Map::new();
-        final_chunk.insert(
-            "id".to_string(),
-            serde_json::json!(stream_id.clone().unwrap_or_else(|| {
-                format!("chatcmpl-{}", chrono::Utc::now().timestamp_millis())
-            })),
-        );
-        final_chunk.insert("object".into(), serde_json::json!("chat.completion.chunk"));
-        final_chunk.insert("created".into(), serde_json::json!(chrono::Utc::now().timestamp()));
-        final_chunk.insert("model".into(), serde_json::json!(&model_id));
-        final_chunk.insert(
-            "choices".into(),
-            serde_json::json!([{ "index": 0, "delta": {}, "finish_reason": "stop" }]),
-        );
-        if include_usage {
-            final_chunk.insert(
-                "usage".into(),
-                serde_json::json!({
-                    "prompt_tokens": estimated_input_tokens,
-                    "completion_tokens": total_output_tokens,
-                    "total_tokens": estimated_input_tokens + total_output_tokens,
-                }),
-            );
+        let mut final_chunk = serde_json::json!({
+            "id": stream_id,
+            "object": "chat.completion.chunk",
+            "created": chrono::Utc::now().timestamp(),
+            "model": model_id,
+        });
+        if !choice_finished {
+            final_chunk["choices"] =
+                serde_json::json!([{ "index": 0, "delta": {}, "finish_reason": "stop" }]);
+            if include_usage {
+                final_chunk["usage"] = serde_json::Value::Null;
+            }
+            yield Ok(sse_line(&final_chunk));
         }
-        yield Ok(sse_line(&serde_json::Value::Object(final_chunk)));
+        if include_usage {
+            final_chunk["choices"] = serde_json::json!([]);
+            final_chunk["usage"] = serde_json::json!(reported_usage.unwrap_or(TokenUsage {
+                prompt_tokens: estimated_input_tokens,
+                completion_tokens: total_output_tokens,
+                total_tokens: estimated_input_tokens + total_output_tokens,
+            }));
+            yield Ok(sse_line(&final_chunk));
+        }
         yield Ok(Bytes::from_static(b"data: [DONE]\n\n"));
 
         // Side-effects / Bookkeeping

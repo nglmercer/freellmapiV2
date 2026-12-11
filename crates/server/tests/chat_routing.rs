@@ -22,6 +22,35 @@ async fn mock_chat(body: Bytes) -> axum::response::Response {
         )
             .into_response();
     }
+    if let Some(kind) = model.strip_prefix("stream-finish-") {
+        let chunk = |delta: Value, finish_reason: Option<&str>| {
+            json!({
+                "id": "chatcmpl-test", "object": "chat.completion.chunk", "created": 0,
+                "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]
+            })
+        };
+        let content = json!({"content": "Partial answer"});
+        let body = match kind {
+            "first" => format!("data: {}\n\n", chunk(content, Some("length"))),
+            "later" => {
+                let mut usage = chunk(json!({}), None);
+                usage["choices"] = json!([]);
+                usage["usage"] =
+                    json!({"prompt_tokens": 2, "completion_tokens": 13, "total_tokens": 15});
+                format!(
+                    "data: {}\n\ndata: {}\n\ndata: {usage}\n\n",
+                    chunk(content, None),
+                    chunk(json!({}), Some("content_filter"))
+                )
+            }
+            _ => format!("data: {}\n\n", chunk(content, None)),
+        };
+        return (
+            [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+            body + "data: [DONE]\n\n",
+        )
+            .into_response();
+    }
     if model == "probe-rate-limit" || model == "probe-missing-api" || model == "probe-auth" {
         let status = match model.as_str() {
             "probe-rate-limit" => StatusCode::TOO_MANY_REQUESTS,
@@ -248,5 +277,60 @@ async fn pinned_requests_distinguish_quota_auth_endpoint_and_empty_stream() {
             format!("{provider}/{model}")
         );
         assert!(!res.headers.contains_key("x-fallback-attempts"));
+    }
+}
+
+#[tokio::test]
+async fn chat_stream_reports_one_finish_reason_and_separate_usage() {
+    let app = common::setup().await;
+    let provider = add_provider(&start_mock().await).await;
+    for (kind, include_usage, expected_finish) in [
+        ("first", false, "length"),
+        ("later", true, "content_filter"),
+        ("missing", true, "stop"),
+    ] {
+        let model = format!("stream-finish-{kind}");
+        add_model(&provider, &model, 0).await;
+        let res = common::post_json(
+            &app.app,
+            "/v1/chat/completions",
+            &app.api_key,
+            json!({"provider": provider, "model": model, "stream": true,
+                   "stream_options": {"include_usage": include_usage},
+                   "messages": [{"role": "user", "content": "hi"}]}),
+        )
+        .await;
+        common::expect_status(&res, StatusCode::OK);
+        let mut events: Vec<_> = res
+            .text
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .collect();
+        assert_eq!(events.pop(), Some("[DONE]"));
+        let chunks: Vec<Value> = events
+            .into_iter()
+            .map(|event| serde_json::from_str(event).unwrap())
+            .collect();
+        assert_eq!(
+            chunks[0]["choices"][0]["delta"]["content"],
+            "Partial answer"
+        );
+        let reasons: Vec<_> = chunks
+            .iter()
+            .filter_map(|chunk| chunk["choices"][0]["finish_reason"].as_str())
+            .collect();
+        assert_eq!(reasons, [expected_finish], "{kind}");
+        if include_usage {
+            let (last, earlier) = chunks.split_last().unwrap();
+            assert_eq!(last["choices"], json!([]));
+            let expected_tokens = if kind == "later" { 13 } else { 4 };
+            assert_eq!(last["usage"]["completion_tokens"], expected_tokens);
+            assert!(earlier
+                .iter()
+                .all(|chunk| chunk.get("usage") == Some(&Value::Null)));
+        } else {
+            assert_eq!(chunks.len(), 1);
+            assert!(chunks[0]["usage"].is_null());
+        }
     }
 }
