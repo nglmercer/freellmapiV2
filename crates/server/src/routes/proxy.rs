@@ -139,7 +139,8 @@ pub async fn list_models(Query(params): Query<HashMap<String, String>>) -> Respo
         }));
     }
 
-    axum::Json(json!({ "object": "list", "data": data })).into_response()
+    axum::Json(json!({ "object": "list", "data": data, "provider_selection": true }))
+        .into_response()
 }
 
 /// Declared non-chat capabilities per (platform, model_id).
@@ -263,6 +264,39 @@ pub async fn chat_completions(body: Bytes) -> Response {
 
     let start = chrono::Utc::now().timestamp_millis();
     let requested_model = data.model.clone();
+    // FreeLLMAPI extension: pin the exact catalog deployment, without
+    // forwarding the selector to the upstream OpenAI-compatible API.
+    let requested_provider = match raw.get("provider") {
+        None => None,
+        Some(Value::String(platform))
+            if !platform.is_empty()
+                && platform.len() <= 128
+                && platform.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+                }) =>
+        {
+            Some(platform.as_str())
+        }
+        Some(_) => {
+            return error_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "provider must be an exact platform ID from GET /v1/models (owned_by).",
+            );
+        }
+    };
+    if requested_provider.is_some()
+        && (is_auto_model(requested_model.as_ref())
+            || requested_model
+                .as_deref()
+                .is_none_or(|model| model.trim().is_empty()))
+    {
+        return error_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "An explicit model is required when provider is set.",
+        );
+    }
     let stream = data.stream.unwrap_or(false);
     let n = data.n.unwrap_or(1);
     let messages_raw = raw.get("messages").cloned().unwrap_or(json!([]));
@@ -285,6 +319,9 @@ pub async fn chat_completions(body: Bytes) -> Response {
         options.max_tokens.unwrap_or(1000),
     );
     routing_policy.allow_unknown_context = is_specific_model;
+    if let Some(platform) = requested_provider {
+        routing_policy.allowed_providers.push(platform.to_owned());
+    }
     let mut preferred_model: Option<i64> = None;
     if is_auto_model(requested_model.as_ref()) {
         preferred_model = get_sticky_model(&messages);
@@ -293,8 +330,9 @@ pub async fn chat_completions(body: Bytes) -> Response {
         let conn = db().lock().await;
         preferred_model = conn
             .query_row(
-                "SELECT id FROM models WHERE model_id = ?1 AND enabled = 1",
-                rusqlite::params![requested],
+                "SELECT id FROM models WHERE model_id = ?1 AND enabled = 1 \
+                 AND (?2 IS NULL OR platform = ?2)",
+                rusqlite::params![requested, requested_provider],
                 |r| r.get(0),
             )
             .ok();
@@ -306,16 +344,28 @@ pub async fn chat_completions(body: Bytes) -> Response {
         // A requested model is never silently replaced by another one.
         match preferred_model {
             None => {
+                let target = match requested_provider {
+                    Some(platform) => format!("Model '{requested}' on provider '{platform}'"),
+                    None => format!("Model '{requested}'"),
+                };
                 return error_json(
                     StatusCode::NOT_FOUND,
                     "invalid_request_error",
-                    &format!("Model '{requested}' is not available. See GET /v1/models."),
+                    &format!("{target} is not available. See GET /v1/models."),
                 );
             }
             Some(id) => {
                 let decision = {
                     let conn = db().lock().await;
-                    crate::services::model_metadata::routing::evaluate(&conn, id, &routing_policy)
+                    let effective = if requested_provider.is_some() {
+                        crate::services::model_metadata::routing::configured_policy(
+                            &conn,
+                            &routing_policy,
+                        )
+                    } else {
+                        routing_policy.clone()
+                    };
+                    crate::services::model_metadata::routing::evaluate(&conn, id, &effective)
                 };
                 if let Ok(decision) = decision {
                     let missing: Vec<String> = decision
@@ -337,8 +387,59 @@ pub async fn chat_completions(body: Bytes) -> Response {
                             ),
                         );
                     }
+                    if requested_provider.is_some() {
+                        let has = |name: &str| decision.rejection_reasons.iter().any(|r| r == name);
+                        if has("providerUnavailable") || has("fallbackDisabled") {
+                            return error_json(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "provider_configuration_error",
+                                "The selected deployment is not enabled in the provider or fallback configuration.",
+                            );
+                        }
+                        if has("providerNotAllowed") {
+                            return error_json(
+                                StatusCode::FORBIDDEN,
+                                "routing_error",
+                                "The selected provider is not allowed by the configured routing policy.",
+                            );
+                        }
+                        if has("quotaOrRateLimit") {
+                            return error_json(
+                                StatusCode::TOO_MANY_REQUESTS,
+                                "provider_rate_limit_error",
+                                "The selected deployment reached its configured quota or cooldown.",
+                            );
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    if let Some(platform) = requested_provider {
+        routing_policy.exact_model_db_id = preferred_model;
+        let conn = db().lock().await;
+        let (configured, ready) = conn
+            .query_row(
+                "SELECT COUNT(*), COUNT(CASE WHEN status != 'rate_limited' THEN 1 END) \
+             FROM api_keys WHERE platform = ?1 AND enabled = 1 AND status != 'invalid'",
+                [platform],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .unwrap_or_default();
+        if configured == 0 {
+            return error_json(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "provider_configuration_error",
+                "No enabled, usable provider key is configured for this deployment.",
+            );
+        }
+        if ready == 0 {
+            return error_json(
+                StatusCode::TOO_MANY_REQUESTS,
+                "provider_rate_limit_error",
+                "All keys for this provider are currently rate limited.",
+            );
         }
     }
 
@@ -364,6 +465,14 @@ pub async fn chat_completions(body: Bytes) -> Response {
         let route = match route {
             Ok(r) => r,
             Err(err) => {
+                if requested_provider.is_some() {
+                    return error_json(
+                        StatusCode::from_u16(extract_status(err.status))
+                            .unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                        "routing_error",
+                        &err.message,
+                    );
+                }
                 if is_specific_model {
                     return error_json(
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -399,7 +508,10 @@ pub async fn chat_completions(body: Bytes) -> Response {
         };
 
         // A specific model must be the one routed to; never substitute another.
-        if is_specific_model && requested_model.as_deref() != Some(route.model_id.as_str()) {
+        if is_specific_model
+            && (requested_model.as_deref() != Some(route.model_id.as_str())
+                || requested_provider.is_some_and(|platform| platform != route.platform))
+        {
             return error_json(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "routing_error",
@@ -456,6 +568,10 @@ pub async fn chat_completions(body: Bytes) -> Response {
             err.status,
             !(!stream && n > 1),
         );
+
+        if requested_provider.is_some() {
+            return deployment_error_response(&route, &err);
+        }
 
         if is_retryable_error(&err) {
             // If a specific model was requested, don't fallback - return
@@ -545,6 +661,53 @@ fn provider_error_response(route: &RouteResult, error_message: &str) -> Response
         })),
     )
         .into_response()
+}
+
+/// A pinned request must report what happened to the selected deployment.
+fn deployment_error_response(route: &RouteResult, error: &ProviderError) -> Response {
+    let (status, kind, message) = match error.status {
+        Some(429) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "provider_rate_limit_error",
+            "Provider quota or rate limit reached.",
+        ),
+        Some(401 | 403) => (
+            StatusCode::BAD_GATEWAY,
+            "provider_authentication_error",
+            "The provider rejected its credentials or access to this model.",
+        ),
+        Some(402) => (
+            StatusCode::BAD_GATEWAY,
+            "provider_payment_required",
+            "The provider requires credits for this request.",
+        ),
+        Some(404 | 405 | 501) => (
+            StatusCode::BAD_GATEWAY,
+            "provider_endpoint_error",
+            "The provider did not recognize this model or API endpoint.",
+        ),
+        Some(400 | 415 | 422) => (
+            StatusCode::BAD_GATEWAY,
+            "provider_request_error",
+            "The provider rejected the request format or capabilities.",
+        ),
+        _ => (
+            StatusCode::BAD_GATEWAY,
+            "provider_error",
+            "The provider did not return a usable response.",
+        ),
+    };
+    let mut response = (
+        status,
+        axum::Json(json!({
+            "error": { "message": message, "type": kind, "upstream_status": error.status }
+        })),
+    )
+        .into_response();
+    if let Ok(value) = format!("{}/{}", route.platform, route.model_id).parse() {
+        response.headers_mut().insert("x-routed-via", value);
+    }
+    response
 }
 
 /// The `n > 1` parallel branch: fire `n` requests at the same provider and

@@ -52,18 +52,15 @@ pub async fn handle_streaming_completion(
 
     // Pre-stream handshake: try to get the first chunk before the SSE body
     // starts. If this errors, propagate for retry.
-    let mut first_chunk: Option<ChatCompletionChunk> = None;
-    let mut stream_id: Option<String> = None;
-    let mut first_chunk_ttft_ms: Option<i64> = None;
-    match rx.recv().await {
+    let (first_chunk, stream_id, first_chunk_ttft_ms) = match rx.recv().await {
         Some(Ok(chunk)) => {
-            stream_id = Some(chunk.id.clone());
-            first_chunk = Some(chunk);
-            first_chunk_ttft_ms = Some(chrono::Utc::now().timestamp_millis() - start);
+            let id = chunk.id.clone();
+            let ttft_ms = chrono::Utc::now().timestamp_millis() - start;
+            (Some(chunk), Some(id), Some(ttft_ms))
         }
         Some(Err(err)) => return Err(err),
-        None => {}
-    }
+        None => return Err(ProviderError::new("Provider returned an empty chat stream")),
+    };
 
     let include_usage = options
         .stream_options

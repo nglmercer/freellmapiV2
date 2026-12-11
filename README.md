@@ -337,6 +337,31 @@ Ranking enrichment uses the Artificial Analysis Free endpoint by default and reu
 
 The server supports streaming and non-streaming responses, tool calls, multimodal messages, parallel non-streaming choices, fallback routing, sticky sessions, rate limiting, and request analytics.
 
+### Test an exact provider/model pair
+
+In **Playground**, select a provider and model and send a short message. Leave
+the provider at **Auto** for normal fallback routing. Clients can do the same
+by including the FreeLLMAPI-specific `provider` field in
+`POST /v1/chat/completions`:
+
+```json
+{
+  "provider": "openrouter",
+  "model": "vendor/model-id:free",
+  "messages": [{"role": "user", "content": "Reply with pong."}],
+  "max_tokens": 32
+}
+```
+
+Use the exact `owned_by` and `id` values returned by authenticated
+`GET /v1/models`. A server with this feature advertises
+`"provider_selection": true` on that response. A pinned request never falls
+back to another deployment and still obeys configured routing policy and model
+availability. `x-routed-via` identifies the selected route when it is contacted.
+An upstream HTTP 429 remains 429; other provider HTTP errors keep the original
+code in `error.upstream_status`, with a typed category for configuration,
+credentials, credits, endpoint, or request incompatibility as applicable.
+
 ## Command-line client
 
 `freellmapi-cli` talks to a running server from the terminal. Build it with the

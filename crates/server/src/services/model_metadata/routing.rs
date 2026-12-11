@@ -19,6 +19,10 @@ pub struct RoutingPolicy {
     /// This is internal behavior rather than a public routing-policy field.
     #[serde(skip)]
     pub allow_unknown_context: bool,
+    /// A chat request may pin a catalog row; UI preferences and automatic
+    /// routing do not set this field.
+    #[serde(skip)]
+    pub exact_model_db_id: Option<i64>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -441,6 +445,7 @@ pub fn configured_policy(conn: &Connection, request: &RoutingPolicy) -> RoutingP
     base.input_tokens = request.input_tokens;
     base.output_tokens = request.output_tokens;
     base.allow_unknown_context = request.allow_unknown_context;
+    base.exact_model_db_id = request.exact_model_db_id;
     base.free_only |= request.free_only;
     if request.strategy.is_some() {
         base.strategy = request.strategy.clone();
