@@ -11,7 +11,7 @@ const MAX_OBSERVATIONS: usize = 500_000;
 pub struct CatalogSource(pub &'static str);
 pub fn registry() -> Vec<Box<dyn ModelMetadataSource>> {
     [
-        "artificial-analysis",
+        "public-index",
         "models-dev",
         "openrouter",
         "litellm",
@@ -62,7 +62,6 @@ pub fn safe_url(id: &str, url: &str) -> bool {
         return false;
     };
     let host = match id {
-        "artificial-analysis" => "artificialanalysis.ai",
         "models-dev" => "models.dev",
         "openrouter" => "openrouter.ai",
         "litellm" => "raw.githubusercontent.com",
@@ -77,12 +76,6 @@ pub fn safe_url(id: &str, url: &str) -> bool {
         && u.fragment().is_none()
         && u.query().is_none()
         && match id {
-            "artificial-analysis" => matches!(
-                u.path(),
-                "/api/v2/language/models/free"
-                    | "/api/v2/language/models"
-                    | "/api/v2/data/llms/models"
-            ),
             "models-dev" => u.path() == "/api.json",
             "openrouter" => u.path() == "/api/v1/models",
             "huggingface" => u
@@ -97,7 +90,7 @@ pub fn safe_url(id: &str, url: &str) -> bool {
 impl ModelMetadataSource for CatalogSource {
     fn definition(&self) -> SourceDefinition {
         let (url, attribution, license, domains, ttl, enabled): (&str, &str, &str, &[&str], i64, bool) = match self.0 {
-            "artificial-analysis" => ("https://artificialanalysis.ai/api/v2/language/models/free", "Artificial Analysis", "Artificial Analysis API terms; attribution required", &["benchmarks", "performance", "pricing"], 86400, true),
+            "public-index" => ("file:public-index/data/model-index.json", "FreeLLMAPI public model index", "MIT (repository); model-specific licenses apply", &["benchmarks", "performance", "pricing", "capabilities", "limits"], 86400, true),
             "models-dev" => ("https://models.dev/api.json", "Models.dev / Anomaly", "MIT", &["catalog", "capabilities", "context", "pricing"], 86400, true),
             "openrouter" => ("https://openrouter.ai/api/v1/models", "OpenRouter", "OpenRouter API terms", &["deployments", "capabilities", "context", "pricing"], 21600, true),
             "huggingface" => ("https://huggingface.co/api/models/", "Hugging Face Hub", "Hub API terms; model-specific license", &["identity", "license", "parameters"], 86400, false),
@@ -105,12 +98,10 @@ impl ModelMetadataSource for CatalogSource {
         };
         SourceDefinition {
             id: self.0,
-            url: if self.0 == "artificial-analysis" {
-                crate::config::get()
-                    .sources
-                    .artificial_analysis_url
-                    .clone()
-                    .unwrap_or_else(|| url.into())
+            url: if self.0 == "public-index" {
+                crate::services::rankings::sources::public_index::index_path()
+                    .to_string_lossy()
+                    .into_owned()
             } else {
                 url.into()
             },
@@ -122,8 +113,7 @@ impl ModelMetadataSource for CatalogSource {
             configured: if self.0 == "huggingface" {
                 !hf_repos().is_empty()
             } else {
-                self.0 != "artificial-analysis"
-                    || crate::services::integrations::artificial_analysis_configured()
+                true
             },
         }
     }
@@ -131,6 +121,19 @@ impl ModelMetadataSource for CatalogSource {
         let def = self.definition();
         if !def.configured {
             return Err(MetadataError::new("notConfigured"));
+        }
+        if self.0 == "public-index" {
+            let path = crate::services::rankings::sources::public_index::index_path();
+            let body = tokio::fs::read_to_string(&path)
+                .await
+                .map_err(|_| MetadataError::new("fetchFailed"))?;
+            let value: Value =
+                serde_json::from_str(&body).map_err(|_| MetadataError::new("malformed"))?;
+            let observations = parse(self.0, &value)?;
+            return Ok(FetchResult {
+                observations: Some(observations),
+                cache: CacheHeaders::default(),
+            });
         }
         if self.0 == "huggingface" {
             let mut observations = Vec::new();
@@ -165,15 +168,6 @@ async fn fetch_from(
     let mut headers = CacheHeaders::default();
     for page in 1..=100 {
         let mut req = http.get(&def.url).header("Accept", "application/json");
-        if source.0 == "artificial-analysis" {
-            req = req.header(
-                "x-api-key",
-                crate::services::integrations::artificial_analysis_key().unwrap_or_default(),
-            );
-            if page > 1 {
-                req = req.query(&[("page", page)]);
-            }
-        }
         if page == 1 {
             if let Some(v) = &cache.etag {
                 req = req.header("If-None-Match", v);
@@ -243,7 +237,7 @@ async fn fetch_from(
                     .and_then(Value::as_u64)
                     .is_some_and(|n| n > page)
             });
-        if source.0 != "artificial-analysis" || !more {
+        if source.0 != "public-index" || !more {
             // One feed can name the same model twice (LiteLLM strips provider
             // prefixes, so "openai/x" and "x" collide). Keep one entry instead of
             // rejecting the whole source.
@@ -409,7 +403,7 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                         .map(str::to_owned)
                         .unwrap_or_else(|| v.to_string())
                 }),
-            scope: if matches!(source, "artificial-analysis" | "huggingface") {
+            scope: if matches!(source, "public-index" | "huggingface") {
                 MetricScope::CanonicalModel
             } else {
                 MetricScope::ProviderDeployment
@@ -526,85 +520,9 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                     ("/supports_vision", "capability.vision", "bool"),
                 ],
             ),
-            "artificial-analysis" => {
-                // Keep the legacy validated parser as the authority for basic metrics/identity.
-                let legacy =
-                    crate::services::rankings::sources::artificial_analysis::parse_aa_response(
-                        &json!({"data":[m]}).to_string(),
-                        Utc::now(),
-                    )
-                    .map_err(|_| MetadataError::new("malformed"))?;
-                if let Some(old) = legacy.first() {
-                    b.key = old.source_id.clone();
-                    b.model = old
-                        .source_slug
-                        .clone()
-                        .unwrap_or_else(|| old.source_id.clone());
-                    b.observed = old.raw_updated_at.clone();
-                    if let Some(n) = old.intelligence_score {
-                        b.add("benchmark.aa.intelligence", MetricValue::Number(n), None);
-                    }
-                    if let Some(n) = old.speed_tokens_per_sec {
-                        b.add("performance.output_tps", MetricValue::Number(n), None);
-                    }
-                }
-                b.fields(
-                    m,
-                    &[
-                        (
-                            "/evaluations/artificial_analysis_coding_index",
-                            "benchmark.aa.coding",
-                            "number",
-                        ),
-                        (
-                            "/evaluations/artificial_analysis_agentic_index",
-                            "benchmark.aa.agentic",
-                            "number",
-                        ),
-                        (
-                            "/performance/median_time_to_first_token_seconds",
-                            "performance.ttft_ms",
-                            "number",
-                        ),
-                        (
-                            "/performance/median_end_to_end_response_time_seconds",
-                            "performance.latency_ms",
-                            "number",
-                        ),
-                        (
-                            "/pricing/price_1m_cache_hit_tokens",
-                            "price.cached_input",
-                            "number",
-                        ),
-                        ("/model_creator/name", "identity.publisher", "text"),
-                        ("/pricing/price_1m_input_tokens", "price.input", "number"),
-                        ("/pricing/price_1m_output_tokens", "price.output", "number"),
-                    ],
-                );
-                if let Some(evaluations) = m.get("evaluations").and_then(Value::as_object) {
-                    for (key, v) in evaluations {
-                        if key.starts_with("artificial_analysis_")
-                            && ![
-                                "artificial_analysis_intelligence_index",
-                                "artificial_analysis_coding_index",
-                                "artificial_analysis_agentic_index",
-                            ]
-                            .contains(&key.as_str())
-                        {
-                            if let Some(n) = number(v) {
-                                b.add(&format!("benchmark.aa.{key}"), MetricValue::Number(n), None);
-                            }
-                        }
-                    }
-                }
-                for o in &mut b.rows {
-                    if o.metric == "performance.ttft_ms" || o.metric == "performance.latency_ms" {
-                        if let MetricValue::Number(n) = &mut o.value {
-                            o.original_value = Some(json!({"value":*n,"unit":"seconds"}));
-                            *n *= 1000.0;
-                        }
-                    }
-                }
+            "public-index" => {
+                // Handled at the top-level parse() for the full document.
+                return Err(MetadataError::new("unknownSource"));
             }
             _ => return Err(MetadataError::new("unknownSource")),
         }
@@ -612,6 +530,97 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
         Ok(())
     };
     match source {
+        "public-index" => {
+            let models = data
+                .get("models")
+                .and_then(Value::as_array)
+                .ok_or_else(|| MetadataError::new("malformed"))?;
+            for model in models {
+                let canonical = model
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| MetadataError::new("malformed"))?;
+                let deployments = model
+                    .get("deployments")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| MetadataError::new("malformed"))?;
+                for deployment in deployments {
+                    let platform = deployment
+                        .get("platform")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let model_id = deployment
+                        .get("modelId")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| MetadataError::new("malformed"))?;
+                    let mut b = Builder {
+                        source: "public-index".into(),
+                        key: format!("{canonical}::{platform}::{model_id}"),
+                        model: model_id.into(),
+                        provider: Some(platform.to_owned()),
+                        hint: Some(canonical.to_owned()),
+                        observed: model
+                            .get("lastVerified")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        version: data.get("version").and_then(Value::as_str).map(str::to_owned),
+                        scope: MetricScope::CanonicalModel,
+                        rows: Vec::new(),
+                    };
+                    if let Some(n) = model
+                        .pointer("/quality/intelligenceScore")
+                        .and_then(number)
+                    {
+                        b.add("benchmark.public.intelligence", MetricValue::Number(n), None);
+                    }
+                    if let Some(n) = model.pointer("/quality/codingScore").and_then(number) {
+                        b.add("benchmark.public.coding", MetricValue::Number(n), None);
+                    }
+                    if let Some(n) = model.pointer("/quality/agenticScore").and_then(number) {
+                        b.add("benchmark.public.agentic", MetricValue::Number(n), None);
+                    }
+                    if let Some(n) = model
+                        .pointer("/performance/outputTokensPerSec")
+                        .and_then(number)
+                    {
+                        b.add("performance.output_tps", MetricValue::Number(n), None);
+                    }
+                    if let Some(n) = model.pointer("/performance/ttftMs").and_then(number) {
+                        b.add("performance.ttft_ms", MetricValue::Number(n), None);
+                    }
+                    if let Some(n) = deployment.get("contextWindow").and_then(number) {
+                        b.add("context.total", MetricValue::Number(n), None);
+                    }
+                    if let Some(caps) = deployment.get("capabilities").and_then(Value::as_object) {
+                        for (name, flag) in [
+                            ("tools", "capability.tools"),
+                            ("vision", "capability.vision"),
+                            ("reasoning", "capability.reasoning"),
+                            ("jsonSchema", "capability.structured_output"),
+                            ("audio", "capability.audio"),
+                            ("embeddings", "capability.embeddings"),
+                            ("imageGen", "capability.image_gen"),
+                        ] {
+                            if let Some(v) = caps.get(name).and_then(Value::as_bool) {
+                                b.add(flag, MetricValue::Boolean(v), None);
+                            }
+                        }
+                    }
+                    if let Some(pricing) = deployment.get("pricing") {
+                        if let Some(n) = pricing.get("inputPerMillionUsd").and_then(number) {
+                            b.add("price.input", MetricValue::Number(n), None);
+                        }
+                        if let Some(n) = pricing.get("outputPerMillionUsd").and_then(number) {
+                            b.add("price.output", MetricValue::Number(n), None);
+                        }
+                    }
+                    if let Some(free) = deployment.get("freeTier").and_then(Value::as_bool) {
+                        b.add("availability.free", MetricValue::Boolean(free), None);
+                    }
+                    result.extend(b.rows);
+                }
+            }
+        }
         "huggingface" => {
             let id = data
                 .get("id")

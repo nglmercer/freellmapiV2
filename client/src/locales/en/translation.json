@@ -360,7 +360,7 @@
       "capabilities": "Capabilities"
     },
     "state": {
-      "needsSource": "Add an Artificial Analysis key in Configure providers to load benchmark scores",
+      "needsSource": "Sync the public model index or enrich rankings to load quality scores",
       "awaitingRequests": "Measured after the first request",
       "noData": "No data yet",
       "noSamples": "No requests yet"
@@ -686,8 +686,7 @@
     "description": "Keys are encrypted and stored on this server.",
     "steps": {
       "providers": "Provider",
-      "key": "Key",
-      "benchmarks": "Benchmarks"
+      "key": "Key"
     },
     "search": "Search providers",
     "configured": "Configured",
@@ -719,19 +718,6 @@
     "back": "Back",
     "next": "Next",
     "done": "Done",
-    "benchmark": {
-      "title": "Artificial Analysis",
-      "configured": "Configured",
-      "notConfigured": "Not configured",
-      "description": "Quality and speed scores for the chain and catalog. Optional.",
-      "keyLabel": "Artificial Analysis API key",
-      "placeholder": "Paste the API key",
-      "saved": "Saved. Refresh benchmark sources to load scores.",
-      "removed": "Benchmark key removed.",
-      "refresh": "Refresh benchmark sources",
-      "refreshing": "Refreshing…",
-      "refreshed": "Refresh started. Scores appear when the source responds."
-    },
     "add": "Add a key",
     "noMatch": "No provider matches.",
     "removeKey": "Remove key"

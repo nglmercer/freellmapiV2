@@ -1,1 +1,1 @@
-pub mod artificial_analysis;
+pub mod public_index;

@@ -882,7 +882,7 @@ fn model_db_id_input(body: &Value) -> Result<i64, String> {
 
 /// Add or update a clearly-labelled manual benchmark override. The value is
 /// persisted in the same provenance table as external sources; it is never
-/// presented as an Artificial Analysis value.
+/// presented as a public-index value.
 async fn upsert_ranking_override(bytes: Bytes) -> Response {
     let body: Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
@@ -1230,7 +1230,6 @@ async fn rankings_status() -> Response {
 }
 
 async fn ranking_sources() -> Response {
-    let configured_aa = crate::services::integrations::artificial_analysis_configured();
     let rows: Vec<Value> = {
         let conn = db().lock().await;
         conn.prepare(
@@ -1255,13 +1254,10 @@ async fn ranking_sources() -> Response {
         .unwrap_or_default()
     };
     let mut result = rows;
-    if !result
-        .iter()
-        .any(|row| row["name"] == "artificial-analysis")
-    {
+    if !result.iter().any(|row| row["name"] == "public-index") {
         result.push(json!({
-            "name": "artificial-analysis",
-            "enabled": configured_aa,
+            "name": "public-index",
+            "enabled": true,
             "lastSuccess": null,
             "lastFailure": null,
             "modelCount": null,

@@ -1,47 +1,46 @@
-import i18n from 'i18next'
-import { initReactI18next } from 'react-i18next'
+import { computed, ref } from 'vue'
+import en from './locales/en/translation.json'
+import es from './locales/es/translation.json'
 
-const saved =
-  typeof window !== 'undefined' ? localStorage.getItem('i18n_lng') : null
-const initialLng: 'en' | 'es' = saved === 'es' ? 'es' : 'en'
+type Dict = Record<string, unknown>
+const catalogs: Record<string, Dict> = { en: en as Dict, es: es as Dict }
 
-async function loadLocale(lng: 'en' | 'es') {
-  const mod = await import(`./locales/${lng}/translation.json`)
+const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('freellmapi.lang') : null
+export const locale = ref(stored && catalogs[stored] ? stored : 'en')
 
-  return {
-    translation: mod.default ?? mod,
-  } as const
-}
-
-const initialized = i18n.use(initReactI18next).init({
-  lng: initialLng,
-  fallbackLng: 'en',
-  supportedLngs: ['en', 'es'],
-  resources: {},
-  interpolation: { escapeValue: false },
-})
-
-/**
- * The application must not render before the selected locale is registered.
- * Otherwise the first paint contains raw keys (for example `adminAuth.title`)
- * while the dynamic JSON chunk is still loading.
- */
-export const i18nReady = initialized.then(() => loadLocale(initialLng)).then((resources) => {
-  i18n.addResourceBundle(initialLng, 'translation', resources.translation, true, true)
-})
-
-export async function switchLanguage(lng: 'en' | 'es') {
-  if (!i18n.hasResourceBundle(lng, 'translation')) {
-    const resources = await loadLocale(lng)
-    i18n.addResourceBundle(lng, 'translation', resources.translation, true, true)
+function lookup(dict: Dict, key: string): string | undefined {
+  const parts = key.split('.')
+  let cur: unknown = dict
+  for (const p of parts) {
+    if (!cur || typeof cur !== 'object') return undefined
+    cur = (cur as Dict)[p]
   }
-
-  await i18n.changeLanguage(lng)
-  localStorage.setItem('i18n_lng', lng)
+  return typeof cur === 'string' ? cur : undefined
 }
 
-export function getCurrentLanguage() {
-  return (i18n.language ?? 'en') as 'en' | 'es'
+export function t(key: string, vars?: Record<string, string | number>): string {
+  const raw =
+    lookup(catalogs[locale.value] ?? {}, key) ??
+    lookup(catalogs.en, key) ??
+    key
+  if (!vars) return raw
+  return Object.entries(vars).reduce(
+    (s, [k, v]) => s.replace(new RegExp(`{{\\s*${k}\\s*}}`, 'g'), String(v)),
+    raw,
+  )
 }
 
-export default i18n
+export function setLocale(next: string) {
+  if (!catalogs[next]) return
+  locale.value = next
+  localStorage.setItem('freellmapi.lang', next)
+}
+
+export function useI18n() {
+  return {
+    locale,
+    t,
+    setLocale,
+    languages: computed(() => Object.keys(catalogs)),
+  }
+}

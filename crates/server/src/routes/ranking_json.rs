@@ -150,7 +150,7 @@ mod tests {
         let ranked_quality = quality(
             Some(55.8),
             12,
-            Some("artificial-analysis"),
+            Some("public-index"),
             Some(0.98),
             None,
         );
@@ -173,7 +173,7 @@ mod tests {
         let unknown_speed = speed(
             None,
             10,
-            Some("artificial-analysis"),
+            Some("public-index"),
             Some(0.98),
             Some("2026-01-01T00:00:00Z"),
             0,

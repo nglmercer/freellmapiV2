@@ -495,7 +495,7 @@ async fn explorer(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
         Some("context") => "MAX(m.context_window) DESC",
         Some("quality") => "MAX(m.intelligence_score) DESC",
         Some("recency") => "MAX(m.last_synced_at) DESC",
-        Some("coding") => "MAX((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='c:'||m.canonical_model_id AND e.metric='benchmark.aa.coding')) DESC",
+        Some("coding") => "MAX((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='c:'||m.canonical_model_id AND e.metric='benchmark.public.coding')) DESC",
         Some("speed") => "MAX((SELECT ewma_output_tps FROM model_performance WHERE platform=m.platform AND model_id=m.model_id AND sample_count>=5)) DESC",
         Some("ttft") => "MIN((SELECT ewma_ttft_ms FROM model_performance WHERE platform=m.platform AND model_id=m.model_id AND sample_count>=5)) ASC NULLS LAST",
         Some("price") => "MIN((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='d:'||m.id AND e.metric='price.input')) ASC NULLS LAST",

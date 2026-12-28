@@ -1,21 +1,24 @@
 {
   "name": "freellmapi",
   "private": true,
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "shared",
     "client"
   ],
   "scripts": {
     "dev": "cargo run -p server",
-    "test": "cargo test --workspace",
-    "build": "npm run build:server && npm run build:client",
-    "build:server": "cargo build --release -p server",
-    "build:client": "cd client && npm run build",
-    "dev:client": "cd client && npm run dev",
-    "build:desktop": "npm run build:client && cargo build --release -p server --bin server && cargo build --release -p freellmapi-tray --features desktop-tray",
-    "demo": "npm run build:client && cargo build -p server && npm run demo:run",
-    "demo:run": "node demo/run-demo.mjs",
-    "demo:install": "playwright install chromium"
+    "test": "cargo test --workspace --locked",
+    "build": "bun run build:server && bun run build:client",
+    "build:server": "cargo build --release -p server --locked",
+    "build:client": "cd client && bun run build",
+    "dev:client": "cd client && bun run dev",
+    "check:client": "cd client && bun run check",
+    "validate:index": "bun run scripts/validate-model-index.ts",
+    "build:desktop": "bun run build:client && cargo build --release -p server --bin server --locked && cargo build --release -p freellmapi-tray --features desktop-tray --locked",
+    "demo": "bun run build:client && cargo build -p server --locked && bun run demo:run",
+    "demo:run": "bun demo/run-demo.mjs",
+    "demo:install": "bunx playwright install chromium"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"

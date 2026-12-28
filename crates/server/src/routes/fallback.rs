@@ -192,7 +192,7 @@ fn fallback_item_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FallbackI
 }
 
 async fn get_fallback() -> Response {
-    let (rows, key_counts, availability_by_model, facts, aa_status) = {
+    let (rows, key_counts, availability_by_model, facts, index_status) = {
         let conn = db().lock().await;
         let rows: Vec<FallbackItem> = conn
             .prepare(
@@ -242,8 +242,8 @@ async fn get_fallback() -> Response {
             .map(|r| (r.model_db_id, r.canonical_model_id))
             .collect();
         let facts = facts_for(&conn, &targets).unwrap_or_default();
-        let aa_status = source_status(&conn, "artificial-analysis").ok().flatten();
-        (rows, key_counts, availability_by_model, facts, aa_status)
+        let index_status = source_status(&conn, "public-index").ok().flatten();
+        (rows, key_counts, availability_by_model, facts, index_status)
     };
 
     let key_count_map: HashMap<String, i64> = key_counts.into_iter().collect();
@@ -308,7 +308,7 @@ async fn get_fallback() -> Response {
             // Why a value is missing, so the UI can say what would fill it.
             let quality_state = if f.quality.is_some() {
                 "available"
-            } else if aa_status.as_deref() == Some("notConfigured") {
+            } else if index_status.as_deref() == Some("error") {
                 "needs_source"
             } else {
                 "no_data"

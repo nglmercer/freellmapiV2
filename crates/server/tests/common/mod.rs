@@ -63,7 +63,6 @@ pub async fn setup() -> TestApp {
         server::db::run_migrations(&conn);
         seed_test_models(&conn);
     }
-    server::services::integrations::load_from_db().await;
     server::auth::start_in_memory()
         .await
         .expect("start authentication");
@@ -144,7 +143,7 @@ const FIXTURE: &[TestModel] = &[
         speed_tps: Some(85.2),
         size_label: "Frontier",
         context_window: Some(1048576),
-        ranking_source: Some("artificial-analysis"),
+        ranking_source: Some("public-index"),
         last_ranked_at: Some("2025-01-01T00:00:00Z"),
     },
     TestModel {
@@ -155,7 +154,7 @@ const FIXTURE: &[TestModel] = &[
         speed_tps: Some(1800.0),
         size_label: "Frontier",
         context_window: Some(131072),
-        ranking_source: Some("artificial-analysis"),
+        ranking_source: Some("public-index"),
         last_ranked_at: Some("2025-01-01T00:00:00Z"),
     },
     TestModel {
@@ -166,7 +165,7 @@ const FIXTURE: &[TestModel] = &[
         speed_tps: Some(60.0),
         size_label: "Large",
         context_window: Some(131072),
-        ranking_source: Some("artificial-analysis"),
+        ranking_source: Some("public-index"),
         last_ranked_at: Some("2025-01-01T00:00:00Z"),
     },
     TestModel {
@@ -177,7 +176,7 @@ const FIXTURE: &[TestModel] = &[
         speed_tps: Some(45.0),
         size_label: "Large",
         context_window: Some(131072),
-        ranking_source: Some("artificial-analysis"),
+        ranking_source: Some("public-index"),
         last_ranked_at: Some("2025-01-01T00:00:00Z"),
     },
     TestModel {

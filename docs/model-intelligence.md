@@ -27,7 +27,7 @@ Back up a real installation before upgrading, e.g. `sqlite3 data/freeapi.db '.ba
 
 | Source | Default | Actual evidence |
 |---|---|---|
-| Artificial Analysis | Enabled; requires `ARTIFICIAL_ANALYSIS_API_KEY` | Free endpoint's intelligence/coding/agentic and named capability indices, source UUID/slug, numeric index version, model-wide median TPS, TTFT/end-to-end latency when present, input/output/cache prices, release/publisher |
+| Public model index | Enabled; file-backed | Agent-maintained `public-index/data/model-index.json`: intelligence/coding/agentic scores, TPS/TTFT, per-deployment limits, capabilities, free-tier flags, USD/1M prices |
 | Models.dev | Enabled; public | Provider/model IDs, canonical hints for review, family/name/description, context/input/output limits, modalities, explicit tools/reasoning/schema support, release, open-weight flag, input/output/cache prices |
 | OpenRouter | Enabled; public catalog | Exact catalog variants including `:free`, supported parameters, modalities, context/max output, per-token prices converted to per-million, explicit zero-token-price evidence |
 | LiteLLM | Enabled; public catalog | Provider-scoped cost/specification fallback, explicit capability booleans, limits, per-token and cache prices converted to per-million |
@@ -35,19 +35,21 @@ Back up a real installation before upgrading, e.g. `sqlite3 data/freeapi.db '.ba
 
 For Hugging Face set `sources.huggingface_metadata_repos = ["owner/model", "other/model"]` in `config.toml` (at most 20 validated repository IDs) and enable the source. No Hub-wide scans, gated/private access bypass, or inference probes occur. Missing model-card fields are absent evidence, not guesses. A Hub repository is not a hosting deployment.
 
-Artificial Analysis retains the `sources.artificial_analysis_url` override and the existing Free default. Metadata overrides accept only the official HTTPS language-model endpoint paths on `artificialanalysis.ai`, without credentials/query strings. Other catalog URLs are fixed. Redirects are rejected; payloads, pagination, observations, connection times and request times are bounded. Errors expose status categories, never upstream bodies, API keys, or credential-bearing URLs.
+The public model index path defaults to `public-index/data/model-index.json` under the project root and can be overridden with `sources.public_model_index`. It requires no API key. Remote catalog URLs remain fixed HTTPS endpoints; redirects are rejected; payloads, pagination, observations, connection times and request times are bounded. Errors expose status categories, never upstream bodies or credential-bearing URLs.
 
-The Free AA response does not guarantee Pro fields. No context window, quantization, provider performance, or dedicated reasoning score is fabricated. Global median performance remains canonical evidence; it never becomes observed provider performance. The optional `best-reasoning` strategy stays unscored without a dedicated comparable reasoning metric and falls back deterministically. LiveBench is deliberately not registered: an authorized versioned machine-readable adapter can implement `ModelMetadataSource`; website scraping and blending unrelated raw scores are not implemented.
+Do not fabricate context, quantization, or provider performance. The optional `best-reasoning` strategy stays unscored without a dedicated comparable reasoning metric and falls back deterministically. LiveBench is deliberately not registered: an authorized versioned machine-readable adapter can implement `ModelMetadataSource`; website scraping and blending unrelated raw scores are not implemented.
+
+Agents updating the public index must follow [AGENT_INDEXING.md](AGENT_INDEXING.md).
 
 Source references inspected:
 
-- https://artificialanalysis.ai/data-api/docs/reference
+- `public-index/` in this repository
 - https://models.dev/ and https://models.dev/api.json
 - https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties
 - https://docs.litellm.ai/docs/proxy/model_cost_map
 - https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json
 
-Keep attribution visible. Models.dev and LiteLLM data retain their MIT attribution; AA/OpenRouter/Hub usage remains subject to each service's API terms and model-specific licenses.
+Keep attribution visible. Models.dev and LiteLLM data retain their MIT attribution; OpenRouter/Hub usage remains subject to each service's API terms and model-specific licenses.
 
 ## Refresh and selection
 

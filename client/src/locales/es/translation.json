@@ -360,7 +360,7 @@
       "capabilities": "Capacidades"
     },
     "state": {
-      "needsSource": "Añade una clave de Artificial Analysis en Configurar proveedores para cargar las puntuaciones",
+      "needsSource": "Sincroniza el índice público de modelos o enriquece los rankings para cargar puntuaciones",
       "awaitingRequests": "Se mide tras la primera petición",
       "noData": "Sin datos aún",
       "noSamples": "Sin peticiones aún"
@@ -685,8 +685,7 @@
     "description": "Las claves se cifran y se guardan en este servidor.",
     "steps": {
       "providers": "Proveedor",
-      "key": "Clave",
-      "benchmarks": "Benchmarks"
+      "key": "Clave"
     },
     "search": "Buscar proveedores",
     "configured": "Configurados",
@@ -718,19 +717,6 @@
     "back": "Atrás",
     "next": "Siguiente",
     "done": "Listo",
-    "benchmark": {
-      "title": "Artificial Analysis",
-      "configured": "Configurado",
-      "notConfigured": "Sin configurar",
-      "description": "Puntuaciones de calidad y velocidad para la cadena y el catálogo. Opcional.",
-      "keyLabel": "Clave de API de Artificial Analysis",
-      "placeholder": "Pega la clave de API",
-      "saved": "Guardada. Actualiza las fuentes de benchmarks para cargar las puntuaciones.",
-      "removed": "Clave de benchmarks eliminada.",
-      "refresh": "Actualizar fuentes de benchmarks",
-      "refreshing": "Actualizando…",
-      "refreshed": "Actualización iniciada. Las puntuaciones aparecen cuando la fuente responde."
-    },
     "add": "Añadir una clave",
     "noMatch": "Ningún proveedor coincide.",
     "removeKey": "Eliminar clave"

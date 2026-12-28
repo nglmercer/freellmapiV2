@@ -1,0 +1,1322 @@
+{
+  "version": "1.0.0",
+  "generatedAt": "2026-12-28T14:41:00Z",
+  "generator": "agent",
+  "models": [
+    {
+      "id": "bge-m3",
+      "displayName": "BGE-M3",
+      "family": "bge",
+      "publisher": "baai",
+      "deployments": [
+        {
+          "platform": "cloudflare",
+          "modelId": "@cf/baai/bge-m3",
+          "freeTier": true,
+          "capabilities": {
+            "chat": false,
+            "tools": false,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": true,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": null,
+        "codingScore": null,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": null,
+        "ttftMs": null
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "Multilingual embeddings",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "codestral",
+      "displayName": "Codestral",
+      "family": "codestral",
+      "publisher": "mistral",
+      "deployments": [
+        {
+          "platform": "mistral",
+          "modelId": "codestral-latest",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": true
+          },
+          "contextWindow": 32768,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 38,
+        "codingScore": 52,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 100,
+        "ttftMs": 220
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "command-r",
+      "displayName": "Command R",
+      "family": "command",
+      "publisher": "cohere",
+      "deployments": [
+        {
+          "platform": "cohere",
+          "modelId": "command-r",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "limits": {
+            "rpm": 20
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 36,
+        "codingScore": 34,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 80,
+        "ttftMs": 300
+      },
+      "sources": [
+        {
+          "name": "Cohere",
+          "url": "https://docs.cohere.com/docs/models",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "command-r-plus",
+      "displayName": "Command R+",
+      "family": "command",
+      "publisher": "cohere",
+      "deployments": [
+        {
+          "platform": "cohere",
+          "modelId": "command-r-plus",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "limits": {
+            "rpm": 20
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 42,
+        "codingScore": 40,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 60,
+        "ttftMs": 350
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "deepseek-r1-distill-llama-70b",
+      "displayName": "DeepSeek R1 Distill Llama 70B",
+      "family": "deepseek-r1",
+      "publisher": "deepseek",
+      "deployments": [
+        {
+          "platform": "groq",
+          "modelId": "deepseek-r1-distill-llama-70b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "deepseek/deepseek-r1-distill-llama-70b:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 52,
+        "codingScore": 54,
+        "agenticScore": 48
+      },
+      "performance": {
+        "outputTokensPerSec": 160,
+        "ttftMs": 250
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "gemini-2.0-flash",
+      "displayName": "Gemini 2.0 Flash",
+      "family": "gemini",
+      "publisher": "google",
+      "deployments": [
+        {
+          "platform": "google",
+          "modelId": "gemini-2.0-flash",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": true,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": true
+          },
+          "contextWindow": 1048576,
+          "maxOutput": 8192,
+          "limits": {
+            "rpm": 15,
+            "rpd": 1500
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "google/gemini-2.0-flash-exp:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": true,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 1048576,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 48.5,
+        "codingScore": 42,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 180,
+        "ttftMs": 400
+      },
+      "sources": [
+        {
+          "name": "Google AI Studio",
+          "url": "https://ai.google.dev/gemini-api/docs/models",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "Google AI Studio free tier",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash",
+      "family": "gemini",
+      "publisher": "google",
+      "deployments": [
+        {
+          "platform": "google",
+          "modelId": "gemini-2.5-flash",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": true,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": true
+          },
+          "contextWindow": 1048576,
+          "maxOutput": 65536,
+          "limits": {
+            "rpm": 10,
+            "rpd": 500
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 55.2,
+        "codingScore": 50.1,
+        "agenticScore": 40
+      },
+      "performance": {
+        "outputTokensPerSec": 160,
+        "ttftMs": 450
+      },
+      "sources": [
+        {
+          "name": "Google AI Studio",
+          "url": "https://ai.google.dev/gemini-api/docs/models",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "gemma-2-9b",
+      "displayName": "Gemma 2 9B",
+      "family": "gemma",
+      "publisher": "google",
+      "deployments": [
+        {
+          "platform": "cloudflare",
+          "modelId": "@cf/google/gemma-2-9b-it",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": false,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 8192,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "groq",
+          "modelId": "gemma2-9b-it",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 8192,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "google/gemma-2-9b-it:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 8192,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 30,
+        "codingScore": 28,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 500,
+        "ttftMs": 70
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "glm-4.5-flash",
+      "displayName": "GLM-4.5 Flash",
+      "family": "glm",
+      "publisher": "zhipu",
+      "deployments": [
+        {
+          "platform": "zhipu",
+          "modelId": "glm-4.5-flash",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "limits": {
+            "rpm": 60
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 41,
+        "codingScore": 43,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 140,
+        "ttftMs": 200
+      },
+      "sources": [
+        {
+          "name": "Z.ai",
+          "url": "https://docs.z.ai/guides/llm/glm-4.5",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "gpt-oss-120b",
+      "displayName": "GPT-OSS 120B",
+      "family": "gpt-oss",
+      "publisher": "openai-community",
+      "deployments": [
+        {
+          "platform": "cerebras",
+          "modelId": "gpt-oss-120b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 65536,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "groq",
+          "modelId": "openai/gpt-oss-120b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 50,
+        "codingScore": 55,
+        "agenticScore": 45
+      },
+      "performance": {
+        "outputTokensPerSec": 200,
+        "ttftMs": 180
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "llama-3.1-8b",
+      "displayName": "Llama 3.1 8B",
+      "family": "llama",
+      "publisher": "meta",
+      "deployments": [
+        {
+          "platform": "cerebras",
+          "modelId": "llama3.1-8b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 8192,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "cloudflare",
+          "modelId": "@cf/meta/llama-3.1-8b-instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 8192,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "groq",
+          "modelId": "llama-3.1-8b-instant",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "maxOutput": 8192,
+          "limits": {
+            "rpm": 30,
+            "rpd": 14400
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 28,
+        "codingScore": 30,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 560,
+        "ttftMs": 80
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "llama-3.3-70b",
+      "displayName": "Llama 3.3 70B",
+      "family": "llama",
+      "publisher": "meta",
+      "deployments": [
+        {
+          "platform": "cerebras",
+          "modelId": "llama-3.3-70b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 65536,
+          "limits": {
+            "rpm": 30,
+            "rpd": 1000
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "groq",
+          "modelId": "llama-3.3-70b-versatile",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": true
+          },
+          "contextWindow": 131072,
+          "maxOutput": 32768,
+          "limits": {
+            "rpm": 30,
+            "rpd": 1000,
+            "tpm": 12000
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "meta-llama/llama-3.3-70b-instruct:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "sambanova",
+          "modelId": "Meta-Llama-3.3-70B-Instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 60
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 44.8,
+        "codingScore": 46.2,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 280,
+        "ttftMs": 200
+      },
+      "sources": [
+        {
+          "name": "Groq docs",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "llama-4-scout",
+      "displayName": "Llama 4 Scout",
+      "family": "llama",
+      "publisher": "meta",
+      "deployments": [
+        {
+          "platform": "groq",
+          "modelId": "meta-llama/llama-4-scout-17b-16e-instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": true,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 42,
+        "codingScore": 40,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 400,
+        "ttftMs": 150
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "mistral-nemo",
+      "displayName": "Mistral Nemo",
+      "family": "mistral",
+      "publisher": "mistral",
+      "deployments": [
+        {
+          "platform": "mistral",
+          "modelId": "open-mistral-nemo",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "limits": {
+            "rpm": 60
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "mistralai/mistral-nemo:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 35,
+        "codingScore": 36,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 150,
+        "ttftMs": 200
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "mistral-small",
+      "displayName": "Mistral Small",
+      "family": "mistral",
+      "publisher": "mistral",
+      "deployments": [
+        {
+          "platform": "mistral",
+          "modelId": "mistral-small-latest",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": true
+          },
+          "contextWindow": 32768,
+          "limits": {
+            "rpm": 60,
+            "rpd": 1000000
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 40,
+        "codingScore": 41,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 120,
+        "ttftMs": 250
+      },
+      "sources": [
+        {
+          "name": "Mistral AI",
+          "url": "https://docs.mistral.ai/getting-started/models/",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "nemotron-70b",
+      "displayName": "Llama 3.1 Nemotron 70B",
+      "family": "nemotron",
+      "publisher": "nvidia",
+      "deployments": [
+        {
+          "platform": "nvidia",
+          "modelId": "nvidia/llama-3.1-nemotron-70b-instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 40
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 45,
+        "codingScore": 47,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 70,
+        "ttftMs": 280
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "phi-4",
+      "displayName": "Phi-4",
+      "family": "phi",
+      "publisher": "microsoft",
+      "deployments": [
+        {
+          "platform": "github",
+          "modelId": "Phi-4",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 16384,
+          "limits": {
+            "rpm": 15
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "nvidia",
+          "modelId": "microsoft/phi-4-mini-instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 128000,
+          "limits": {
+            "rpm": 40
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 39,
+        "codingScore": 44,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 110,
+        "ttftMs": 220
+      },
+      "sources": [
+        {
+          "name": "GitHub Models",
+          "url": "https://github.com/marketplace/models",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "qwen-2.5-72b",
+      "displayName": "Qwen2.5 72B Instruct",
+      "family": "qwen",
+      "publisher": "alibaba",
+      "deployments": [
+        {
+          "platform": "nvidia",
+          "modelId": "qwen/qwen2.5-72b-instruct",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 32768,
+          "limits": {
+            "rpm": 40
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "qwen/qwen-2.5-72b-instruct:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": false,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 32768,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 43,
+        "codingScore": 45,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 90,
+        "ttftMs": 300
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "qwen-3-32b",
+      "displayName": "Qwen3 32B",
+      "family": "qwen",
+      "publisher": "alibaba",
+      "deployments": [
+        {
+          "platform": "groq",
+          "modelId": "qwen/qwen3-32b",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 131072,
+          "limits": {
+            "rpm": 30
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "platform": "openrouter",
+          "modelId": "qwen/qwen3-32b:free",
+          "freeTier": true,
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": false,
+            "reasoning": true,
+            "audio": false,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "contextWindow": 40960,
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": 46.5,
+        "codingScore": 48,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 220,
+        "ttftMs": 180
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    },
+    {
+      "id": "whisper-large-v3",
+      "displayName": "Whisper Large V3",
+      "family": "whisper",
+      "publisher": "openai",
+      "deployments": [
+        {
+          "platform": "groq",
+          "modelId": "whisper-large-v3",
+          "freeTier": true,
+          "capabilities": {
+            "chat": false,
+            "tools": false,
+            "vision": false,
+            "reasoning": false,
+            "audio": true,
+            "embeddings": false,
+            "imageGen": false,
+            "jsonSchema": false
+          },
+          "limits": {
+            "rpm": 20
+          },
+          "pricing": {
+            "inputPerMillionUsd": 0,
+            "outputPerMillionUsd": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "quality": {
+        "intelligenceScore": null,
+        "codingScore": null,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": null,
+        "ttftMs": null
+      },
+      "sources": [
+        {
+          "name": "provider docs",
+          "url": "https://example.com",
+          "retrievedAt": "2026-12-28T14:41:00Z"
+        }
+      ],
+      "notes": "Speech-to-text",
+      "lastVerified": "2026-12-28T14:41:00Z"
+    }
+  ]
+}

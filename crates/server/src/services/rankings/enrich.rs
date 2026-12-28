@@ -15,7 +15,7 @@ use crate::db::seed::{UNRANKED_INTELLIGENCE, UNRANKED_SPEED};
 use crate::services::rankings::match_ids::{
     canonical_id_for_local, identity, publisher_from_model_id, ModelIdentity,
 };
-use crate::services::rankings::sources::artificial_analysis::ArtificialAnalysisProvider;
+use crate::services::rankings::sources::public_index::PublicIndexProvider;
 use crate::services::rankings::types::{ExternalBenchmark, RankingSourceProvider};
 use crate::services::telemetry::PerformanceSnapshot;
 
@@ -87,7 +87,7 @@ fn cache_is_fresh(timestamp: &str) -> bool {
 fn source_priority(source: Option<&str>) -> i32 {
     match source {
         Some("manual") => 0,
-        Some("artificial-analysis") => 1,
+        Some("public-index") => 1,
         Some("livebench") => 2,
         Some("local-evaluation") => 3,
         Some("local-observed") => 0,
@@ -1169,12 +1169,12 @@ async fn enrich_rankings_with_force(force: bool) -> EnrichResult {
 
     // No SQLite guard is alive while this vector of source futures executes.
     let providers: Vec<Box<dyn RankingSourceProvider>> =
-        vec![Box::new(ArtificialAnalysisProvider::from_env())];
+        vec![Box::new(PublicIndexProvider::from_env())];
     let mut source_results = Vec::new();
     for provider in providers {
         let name = provider.name().to_string();
-        let configured = name != "artificial-analysis"
-            || crate::services::integrations::artificial_analysis_configured();
+        // The public index is file-backed and always considered configured.
+        let configured = true;
 
         if !force {
             let cached = {
@@ -1619,7 +1619,7 @@ mod tests {
             persist_alias(
                 &tx,
                 7,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.98,
                 SourceMatchKind::Hint,
@@ -1628,7 +1628,7 @@ mod tests {
             persist_alias(
                 &tx,
                 8,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.92,
                 SourceMatchKind::Hint,
@@ -1642,7 +1642,7 @@ mod tests {
             persist_alias(
                 &tx,
                 9,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.92,
                 SourceMatchKind::Deterministic,
@@ -1655,7 +1655,7 @@ mod tests {
             .query_row(
                 "SELECT canonical_model_id, confidence, verified
                  FROM model_aliases
-                 WHERE source = 'artificial-analysis' AND source_model_id = 'hinted-model'",
+                 WHERE source = 'public-index' AND source_model_id = 'hinted-model'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -1665,7 +1665,7 @@ mod tests {
         conn.execute(
             "INSERT INTO model_aliases
              (canonical_model_id, source, source_model_id, confidence, verified)
-             VALUES (7, 'artificial-analysis', 'verified-model', 1.0, 1)",
+             VALUES (7, 'public-index', 'verified-model', 1.0, 1)",
             [],
         )
         .unwrap();
@@ -1674,7 +1674,7 @@ mod tests {
             persist_alias(
                 &tx,
                 10,
-                "artificial-analysis",
+                "public-index",
                 "verified-model",
                 1.0,
                 SourceMatchKind::Deterministic,
@@ -1687,7 +1687,7 @@ mod tests {
             .query_row(
                 "SELECT canonical_model_id, confidence, verified
                  FROM model_aliases
-                 WHERE source = 'artificial-analysis' AND source_model_id = 'verified-model'",
+                 WHERE source = 'public-index' AND source_model_id = 'verified-model'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -1734,7 +1734,7 @@ mod tests {
         let fresh = now_iso();
         conn.execute(
             "INSERT INTO ranking_source_status (source, last_success, model_count)
-             VALUES ('artificial-analysis', ?1, 2)",
+             VALUES ('public-index', ?1, 2)",
             rusqlite::params![fresh],
         )
         .unwrap();
@@ -1742,14 +1742,14 @@ mod tests {
             "INSERT INTO ranking_source_models
              (source, source_model_id, source_model_slug, intelligence_score,
               speed_tokens_per_sec, fetched_at)
-             VALUES ('artificial-analysis', 'id-1', 'model-1', 55.0, 100.0, ?1)",
+             VALUES ('public-index', 'id-1', 'model-1', 55.0, 100.0, ?1)",
             rusqlite::params![fresh],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO ranking_source_models
              (source, source_model_id, source_model_slug, fetched_at)
-             VALUES ('artificial-analysis', 'id-unmatched', 'new-model', ?1)",
+             VALUES ('public-index', 'id-unmatched', 'new-model', ?1)",
             rusqlite::params![fresh],
         )
         .unwrap();
@@ -1757,12 +1757,12 @@ mod tests {
             "INSERT INTO model_benchmarks
              (source, source_model_id, source_model_slug, intelligence_score,
               speed_tokens_per_sec, fetched_at)
-             VALUES ('artificial-analysis', 'id-1', 'model-1', 55.0, 100.0, ?1)",
+             VALUES ('public-index', 'id-1', 'model-1', 55.0, 100.0, ?1)",
             rusqlite::params![now_iso()],
         )
         .unwrap();
 
-        let cached = load_fresh_cached_source(&conn, "artificial-analysis")
+        let cached = load_fresh_cached_source(&conn, "public-index")
             .unwrap()
             .expect("fresh cache");
         assert_eq!(cached.0.len(), 2);
@@ -1770,11 +1770,11 @@ mod tests {
         let stale = (chrono::Utc::now() - chrono::Duration::days(2)).to_rfc3339();
         conn.execute(
             "UPDATE ranking_source_status SET last_success = ?1
-             WHERE source = 'artificial-analysis'",
+             WHERE source = 'public-index'",
             rusqlite::params![stale],
         )
         .unwrap();
-        assert!(load_fresh_cached_source(&conn, "artificial-analysis")
+        assert!(load_fresh_cached_source(&conn, "public-index")
             .unwrap()
             .is_none());
     }

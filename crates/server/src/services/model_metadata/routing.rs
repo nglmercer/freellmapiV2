@@ -354,7 +354,7 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
     let legacy_quality:Option<(f64,Option<String>,Option<String>)>=conn.query_row("SELECT intelligence_score,quality_source,quality_updated_at FROM models WHERE id=?1 AND intelligence_score IS NOT NULL",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).ok();
     let quality = normalized(
         number(&metrics, "benchmark.manual.intelligence", "canonicalModel")
-            .or_else(|| number(&metrics, "benchmark.aa.intelligence", "canonicalModel"))
+            .or_else(|| number(&metrics, "benchmark.public.intelligence", "canonicalModel"))
             .or_else(|| {
                 legacy_quality.as_ref().and_then(|(value, source, date)| {
                     let fresh = source.as_deref() == Some("manual")
@@ -371,12 +371,12 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         50.0,
     );
     let coding = normalized(
-        number(&metrics, "benchmark.aa.coding", "canonicalModel"),
+        number(&metrics, "benchmark.public.coding", "canonicalModel"),
         50.0,
     );
     // A dedicated reasoning benchmark is required; do not relabel intelligence/agentic.
     let reasoning = normalized(
-        number(&metrics, "benchmark.aa.reasoning", "canonicalModel"),
+        number(&metrics, "benchmark.public.reasoning", "canonicalModel"),
         50.0,
     );
     let speed = normalized(sampled.and_then(|v| v.ewma_output_tps), 100.0);

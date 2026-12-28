@@ -5,7 +5,6 @@ pub mod analytics;
 pub mod completions;
 pub mod fallback;
 pub mod health;
-pub mod integrations;
 pub mod keys;
 pub mod media;
 pub mod middleware;

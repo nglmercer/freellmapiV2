@@ -2,7 +2,7 @@
 //!
 //! A deployment's own value wins over its canonical model's value, the same
 //! precedence the Models page uses. Quality prefers a reviewed manual score
-//! over the Artificial Analysis score.
+//! over the public model index score.
 
 use std::collections::HashMap;
 
@@ -10,10 +10,12 @@ use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Value};
 
 /// Quality metrics in preference order.
-pub const QUALITY_METRICS: [&str; 2] =
-    ["benchmark.manual.intelligence", "benchmark.aa.intelligence"];
+pub const QUALITY_METRICS: [&str; 2] = [
+    "benchmark.manual.intelligence",
+    "benchmark.public.intelligence",
+];
 pub const SPEED_METRIC: &str = "performance.output_tps";
-const CODING_METRIC: &str = "benchmark.aa.coding";
+const CODING_METRIC: &str = "benchmark.public.coding";
 const CONTEXT_METRIC: &str = "context.total";
 const PRICE_INPUT_METRIC: &str = "price.input";
 const PRICE_OUTPUT_METRIC: &str = "price.output";

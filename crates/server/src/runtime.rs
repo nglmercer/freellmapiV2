@@ -145,7 +145,6 @@ impl ServerBuilder {
         })
         .await?;
 
-        crate::services::integrations::load_from_db().await;
         crate::auth::start_with_file(&crate::db::db_path())
             .await
             .map_err(ServerError::Auth)?;

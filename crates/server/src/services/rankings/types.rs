@@ -18,7 +18,7 @@ pub struct SourceBenchmark {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalBenchmark {
-    /// Stable source identifier. For Artificial Analysis this is the UUID;
+    /// Stable source identifier. Stable id from the public index or upstream catalog;
     /// it is retained as metadata and is not the local identity key.
     pub source_id: String,
     pub source_slug: Option<String>,

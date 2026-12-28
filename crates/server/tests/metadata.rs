@@ -13,7 +13,7 @@ use server::{
 fn fixture(id: &str) -> Vec<server::services::model_metadata::types::MetadataObservation> {
     let text = match id {
         "models-dev" => include_str!("fixtures/metadata/models-dev.json"),
-        "artificial-analysis" => include_str!("fixtures/metadata/artificial-analysis.json"),
+        "public-index" => include_str!("fixtures/metadata/public-index.json"),
         "openrouter" => include_str!("fixtures/metadata/openrouter.json"),
         _ => include_str!("fixtures/metadata/litellm.json"),
     };
@@ -135,32 +135,32 @@ async fn corrupt_numeric_values_do_not_replace_known_good() {
     );
 }
 #[tokio::test]
-async fn aa_preserves_version_units_and_does_not_invent_pro_fields() {
+async fn public_index_preserves_scores_and_does_not_invent_missing_fields() {
     let _app = common::setup().await;
-    let rows = fixture("artificial-analysis");
+    let rows = fixture("public-index");
     assert!(rows
         .iter()
         .any(|r| r.metric == "performance.ttft_ms" && r.value == MetricValue::Number(650.0)));
-    assert!(rows.iter().any(|r| r.metric == "benchmark.aa.coding"));
-    assert!(!rows.iter().any(|r| r.metric == "benchmark.aa.agentic"));
-    assert!(rows
-        .iter()
-        .all(|r| r.source_model_id == "fixture-aa-uuid"
-            && r.benchmark_version.as_deref() == Some("4.1")));
-    assert!(!rows.iter().any(|r| r.provider.is_some()));
+    assert!(rows.iter().any(|r| r.metric == "benchmark.public.coding"));
+    assert!(!rows.iter().any(|r| r.metric == "benchmark.public.agentic"));
+    assert!(rows.iter().all(|r| {
+        r.source_model_id == "gemini-2.5-pro::google::gemini-2.5-pro"
+            && r.benchmark_version.as_deref() == Some("1.0.0")
+    }));
+    assert!(rows.iter().any(|r| r.provider.as_deref() == Some("google")));
 }
 #[tokio::test]
 async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     let app = common::setup().await;
-    let rows = fixture("artificial-analysis");
+    let rows = fixture("public-index");
     let id = model_id().await;
     {
         let mut conn = db().lock().await;
-        persistence::ingest(&mut conn, "artificial-analysis", &rows).unwrap();
+        persistence::ingest(&mut conn, "public-index", &rows).unwrap();
     }
     let (canonical, observation) = {
         let conn = db().lock().await;
-        (conn.query_row("SELECT canonical_model_id FROM models WHERE id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),conn.query_row("SELECT MIN(id) FROM model_metadata_observations WHERE source='artificial-analysis'",[],|r|r.get::<_,i64>(0)).unwrap())
+        (conn.query_row("SELECT canonical_model_id FROM models WHERE id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),conn.query_row("SELECT MIN(id) FROM model_metadata_observations WHERE source='public-index'",[],|r|r.get::<_,i64>(0)).unwrap())
     };
     let response = common::post_json(
         &app.app,
@@ -171,8 +171,8 @@ async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     .await;
     assert_eq!(response.status, 200, "{}", response.text);
     let mut conn = db().lock().await;
-    persistence::ingest(&mut conn, "artificial-analysis", &rows).unwrap();
-    let alias:(i64,bool)=conn.query_row("SELECT canonical_model_id,verified FROM model_aliases WHERE source='artificial-analysis' AND source_model_id='fixture-aa-uuid'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    persistence::ingest(&mut conn, "public-index", &rows).unwrap();
+    let alias:(i64,bool)=conn.query_row("SELECT canonical_model_id,verified FROM model_aliases WHERE source='public-index' AND source_model_id='gemini-2.5-pro::google::gemini-2.5-pro'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(alias, (canonical, true));
     let audits: i64 = conn
         .query_row("SELECT COUNT(*) FROM metadata_match_audit", [], |r| {
@@ -188,8 +188,8 @@ async fn rejected_match_does_not_return_on_next_sync() {
         let mut c = db().lock().await;
         persistence::ingest(
             &mut c,
-            "artificial-analysis",
-            &fixture("artificial-analysis"),
+            "public-index",
+            &fixture("public-index"),
         )
         .unwrap();
     }
@@ -211,8 +211,8 @@ async fn rejected_match_does_not_return_on_next_sync() {
     let mut c = db().lock().await;
     persistence::ingest(
         &mut c,
-        "artificial-analysis",
-        &fixture("artificial-analysis"),
+        "public-index",
+        &fixture("public-index"),
     )
     .unwrap();
     let status: String = c
@@ -484,7 +484,15 @@ fn all_adapters_support_empty_partial_and_invalid_shapes() {
         ("models-dev", json!({})),
         ("litellm", json!({})),
         ("openrouter", json!({"data":[]})),
-        ("artificial-analysis", json!({"data":[]})),
+        (
+            "public-index",
+            json!({
+                "version": "1.0.0",
+                "generatedAt": "2026-04-28T00:00:00Z",
+                "generator": "agent",
+                "models": []
+            }),
+        ),
     ] {
         assert!(sources::parse(source, &data).unwrap().is_empty());
         assert!(sources::parse(source, &Value::Null).is_err());

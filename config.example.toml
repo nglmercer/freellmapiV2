@@ -3,8 +3,8 @@
 # root (or point FREELLMAPI_CONFIG at another path) to change a setting.
 #
 # Secrets are NOT read from this file. Provider API keys, the encryption key,
-# the auth signing secret and the benchmark key are stored encrypted in the
-# database or added in the dashboard.
+# the auth signing secret are stored encrypted in the database or added in
+# the dashboard. Quality scores come from public-index/ (no API key).
 
 [server]
 # HTTP port. 0 asks the OS for a free port.
@@ -47,5 +47,5 @@ conflict_numeric_tolerance_percent = 0
 [sources]
 # Public Hugging Face repository ids for metadata lookups (at most 20 used).
 huggingface_metadata_repos = []
-# Override the artificial-analysis endpoint (mirrors or Pro deployments).
-# artificial_analysis_url = "https://example.test/aa"
+# Path to the agent-maintained public model index (relative to project root).
+# public_model_index = "public-index/data/model-index.json"

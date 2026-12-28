@@ -18,3 +18,7 @@ update-hermes.sh
 .commandcode/
 /target
 demo-artifacts/
+
+# Bun
+!.bun/
+
