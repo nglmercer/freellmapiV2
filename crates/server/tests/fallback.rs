@@ -464,13 +464,7 @@ async fn fallback_fills_speed_from_the_registry() {
     assert!(before["speedTokensPerSec"].is_null());
     assert_eq!(before["speedState"], json!("awaiting_requests"));
 
-    set_deployment_metric(
-        id,
-        "performance.output_tps",
-        json!(118.4),
-        "public-index",
-    )
-    .await;
+    set_deployment_metric(id, "performance.output_tps", json!(118.4), "public-index").await;
 
     let after = entry_for(&app.app, id).await;
     assert_eq!(after["speedTokensPerSec"], json!(118.4));

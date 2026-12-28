@@ -125,7 +125,10 @@ pub fn parse_public_index(
                 format!("{}/{}", deployment.platform, deployment.model_id)
             };
             benchmarks.push(ExternalBenchmark {
-                source_id: format!("{}::{}::{}", model.id, deployment.platform, deployment.model_id),
+                source_id: format!(
+                    "{}::{}::{}",
+                    model.id, deployment.platform, deployment.model_id
+                ),
                 source_slug: Some(slug),
                 intelligence_score,
                 speed_tokens_per_sec,
@@ -172,9 +175,7 @@ pub struct PublicIndexProvider {
 
 impl PublicIndexProvider {
     pub fn from_env() -> Self {
-        Self {
-            path: index_path(),
-        }
+        Self { path: index_path() }
     }
 
     pub fn new(path: impl Into<PathBuf>) -> Self {

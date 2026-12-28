@@ -147,13 +147,7 @@ mod tests {
 
     #[test]
     fn legacy_sentinels_are_null_at_the_api_boundary() {
-        let ranked_quality = quality(
-            Some(55.8),
-            12,
-            Some("public-index"),
-            Some(0.98),
-            None,
-        );
+        let ranked_quality = quality(Some(55.8), 12, Some("public-index"), Some(0.98), None);
         assert_eq!(ranked_quality["rank"], json!(12));
 
         let unknown_quality = quality(

@@ -544,7 +544,10 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                     .get("lastVerified")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                let version = data.get("version").and_then(Value::as_str).map(str::to_owned);
+                let version = data
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 // Model-wide quality/performance once per canonical id.
                 let mut canonical_builder = Builder {
                     source: "public-index".into(),
@@ -557,10 +560,7 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                     scope: MetricScope::CanonicalModel,
                     rows: Vec::new(),
                 };
-                if let Some(n) = model
-                    .pointer("/quality/intelligenceScore")
-                    .and_then(number)
-                {
+                if let Some(n) = model.pointer("/quality/intelligenceScore").and_then(number) {
                     canonical_builder.add(
                         "benchmark.public.intelligence",
                         MetricValue::Number(n),

@@ -143,18 +143,18 @@ async fn public_index_preserves_scores_and_does_not_invent_missing_fields() {
         .any(|r| r.metric == "performance.ttft_ms" && r.value == MetricValue::Number(650.0)));
     assert!(rows.iter().any(|r| r.metric == "benchmark.public.coding"));
     assert!(!rows.iter().any(|r| r.metric == "benchmark.public.agentic"));
-    assert!(rows.iter().all(|r| r.benchmark_version.as_deref() == Some("1.0.0")));
+    assert!(rows
+        .iter()
+        .all(|r| r.benchmark_version.as_deref() == Some("1.0.0")));
     assert!(rows.iter().any(|r| {
         r.source_model_id == "gemini-2.5-pro"
             && r.metric.starts_with("benchmark.public.")
-            && r.scope
-                == server::services::model_metadata::types::MetricScope::CanonicalModel
+            && r.scope == server::services::model_metadata::types::MetricScope::CanonicalModel
     }));
     assert!(rows.iter().any(|r| {
         r.source_model_id == "gemini-2.5-pro::google::gemini-2.5-pro"
             && r.provider.as_deref() == Some("google")
-            && r.scope
-                == server::services::model_metadata::types::MetricScope::ProviderDeployment
+            && r.scope == server::services::model_metadata::types::MetricScope::ProviderDeployment
     }));
 }
 #[tokio::test]
@@ -219,12 +219,7 @@ async fn rejected_match_does_not_return_on_next_sync() {
     let app = common::setup().await;
     {
         let mut c = db().lock().await;
-        persistence::ingest(
-            &mut c,
-            "public-index",
-            &fixture("public-index"),
-        )
-        .unwrap();
+        persistence::ingest(&mut c, "public-index", &fixture("public-index")).unwrap();
     }
     let id: i64 = db()
         .lock()
@@ -242,12 +237,7 @@ async fn rejected_match_does_not_return_on_next_sync() {
     .await;
     assert_eq!(response.status, 200);
     let mut c = db().lock().await;
-    persistence::ingest(
-        &mut c,
-        "public-index",
-        &fixture("public-index"),
-    )
-    .unwrap();
+    persistence::ingest(&mut c, "public-index", &fixture("public-index")).unwrap();
     let status: String = c
         .query_row(
             "SELECT match_status FROM model_metadata_observations WHERE id=?1",
