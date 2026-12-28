@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-28T14:41:00Z",
+  "generatedAt": "2026-12-28T15:26:08Z",
   "generator": "agent",
   "models": [
     {
@@ -41,13 +41,13 @@
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cloudflare provider documentation",
+          "url": "https://developers.cloudflare.com/workers-ai/models/bge-m3/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "Multilingual embeddings",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "codestral",
@@ -81,23 +81,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 38,
-        "codingScore": 52,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 100,
-        "ttftMs": 220
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "mistral provider documentation",
+          "url": "https://docs.mistral.ai/capabilities/code_generation/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "command-r",
@@ -131,23 +131,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 36,
-        "codingScore": 34,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 80,
-        "ttftMs": 300
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Cohere",
-          "url": "https://docs.cohere.com/docs/models",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cohere provider documentation",
+          "url": "https://docs.cohere.com/docs/command-r",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "command-r-plus",
@@ -181,23 +181,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 42,
-        "codingScore": 40,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 60,
-        "ttftMs": 350
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cohere provider documentation",
+          "url": "https://docs.cohere.com/docs/command-r-plus",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "deepseek-r1-distill-llama-70b",
@@ -252,23 +252,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 52,
-        "codingScore": 54,
-        "agenticScore": 48
+        "intelligenceScore": null,
+        "codingScore": null,
+        "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 160,
-        "ttftMs": 250
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "gemini-2.0-flash",
@@ -325,23 +330,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 48.5,
-        "codingScore": 42,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 180,
-        "ttftMs": 400
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Google AI Studio",
-          "url": "https://ai.google.dev/gemini-api/docs/models",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "google provider documentation",
+          "url": "https://ai.google.dev/gemini-api/docs/models/gemini-2.0-flash",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "Google AI Studio free tier",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "gemini-2.5-flash",
@@ -377,23 +387,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 55.2,
-        "codingScore": 50.1,
-        "agenticScore": 40
+        "intelligenceScore": null,
+        "codingScore": null,
+        "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 160,
-        "ttftMs": 450
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Google AI Studio",
-          "url": "https://ai.google.dev/gemini-api/docs/models",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "google provider documentation",
+          "url": "https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "gemma-2-9b",
@@ -469,23 +479,33 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 30,
-        "codingScore": 28,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 500,
-        "ttftMs": 70
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cloudflare provider documentation",
+          "url": "https://developers.cloudflare.com/workers-ai/models/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "glm-4.5-flash",
@@ -519,23 +539,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 41,
-        "codingScore": 43,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 140,
-        "ttftMs": 200
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Z.ai",
+          "name": "zhipu provider documentation",
           "url": "https://docs.z.ai/guides/llm/glm-4.5",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "gpt-oss-120b",
@@ -593,23 +613,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 50,
-        "codingScore": 55,
-        "agenticScore": 45
+        "intelligenceScore": null,
+        "codingScore": null,
+        "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 200,
-        "ttftMs": 180
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cerebras provider documentation",
+          "url": "https://inference-docs.cerebras.ai/models/overview",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "llama-3.1-8b",
@@ -690,23 +715,33 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 28,
-        "codingScore": 30,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 560,
-        "ttftMs": 80
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "cerebras provider documentation",
+          "url": "https://inference-docs.cerebras.ai/models/overview",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "cloudflare provider documentation",
+          "url": "https://developers.cloudflare.com/workers-ai/models/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "llama-3.3-70b",
@@ -813,23 +848,38 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 44.8,
-        "codingScore": 46.2,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 280,
-        "ttftMs": 200
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Groq docs",
+          "name": "cerebras provider documentation",
+          "url": "https://inference-docs.cerebras.ai/models/overview",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "groq provider documentation",
           "url": "https://console.groq.com/docs/models",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "sambanova provider documentation",
+          "url": "https://docs.sambanova.ai/cloud/docs/get-started/supported-models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "llama-4-scout",
@@ -863,23 +913,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 42,
-        "codingScore": 40,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 400,
-        "ttftMs": 150
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "mistral-nemo",
@@ -934,23 +984,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 35,
-        "codingScore": 36,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 150,
-        "ttftMs": 200
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "mistral provider documentation",
+          "url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "mistral-small",
@@ -985,23 +1040,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 40,
-        "codingScore": 41,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 120,
-        "ttftMs": 250
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "Mistral AI",
-          "url": "https://docs.mistral.ai/getting-started/models/",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "mistral provider documentation",
+          "url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "nemotron-70b",
@@ -1035,23 +1090,23 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 45,
-        "codingScore": 47,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 70,
-        "ttftMs": 280
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "nvidia provider documentation",
+          "url": "https://build.nvidia.com/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "phi-4",
@@ -1109,23 +1164,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 39,
-        "codingScore": 44,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 110,
-        "ttftMs": 220
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "GitHub Models",
+          "name": "github provider documentation",
           "url": "https://github.com/marketplace/models",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "nvidia provider documentation",
+          "url": "https://build.nvidia.com/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "qwen-2.5-72b",
@@ -1180,23 +1240,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 43,
-        "codingScore": 45,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 90,
-        "ttftMs": 300
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "nvidia provider documentation",
+          "url": "https://build.nvidia.com/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "qwen-3-32b",
@@ -1251,23 +1316,28 @@
         }
       ],
       "quality": {
-        "intelligenceScore": 46.5,
-        "codingScore": 48,
+        "intelligenceScore": null,
+        "codingScore": null,
         "agenticScore": null
       },
       "performance": {
-        "outputTokensPerSec": 220,
-        "ttftMs": 180
+        "outputTokensPerSec": null,
+        "ttftMs": null
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/models",
+          "retrievedAt": "2026-12-28T15:26:08Z"
+        },
+        {
+          "name": "openrouter provider documentation",
+          "url": "https://openrouter.ai/models?q=%3Afree",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     },
     {
       "id": "whisper-large-v3",
@@ -1310,13 +1380,13 @@
       },
       "sources": [
         {
-          "name": "provider docs",
-          "url": "https://example.com",
-          "retrievedAt": "2026-12-28T14:41:00Z"
+          "name": "groq provider documentation",
+          "url": "https://console.groq.com/docs/speech-to-text",
+          "retrievedAt": "2026-12-28T15:26:08Z"
         }
       ],
       "notes": "Speech-to-text",
-      "lastVerified": "2026-12-28T14:41:00Z"
+      "lastVerified": "2026-12-28T15:26:08Z"
     }
   ]
 }

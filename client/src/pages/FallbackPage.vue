@@ -13,8 +13,10 @@ const busy = ref(false)
 async function load() {
   try {
     const res = await apiFetch<any>('/api/fallback')
-    entries.value = res.entries || res.data || res || []
-    strategy.value = res.strategy || strategy.value
+    entries.value = res.entries || res.data || (Array.isArray(res) ? res : [])
+    const strat = await apiFetch<{ strategy: string }>('/api/fallback/strategy').catch(() => null)
+    if (strat?.strategy) strategy.value = strat.strategy
+    else if (res.strategy) strategy.value = res.strategy
   } catch (e: any) {
     error.value = e.message
   }
@@ -34,19 +36,27 @@ async function syncModels() {
   }
 }
 
+async function saveStrategy() {
+  await apiFetch('/api/fallback/strategy', {
+    method: 'POST',
+    body: JSON.stringify({ strategy: strategy.value }),
+  })
+}
+
 async function save() {
   busy.value = true
+  error.value = ''
   try {
+    await saveStrategy()
     await apiFetch('/api/fallback', {
       method: 'PUT',
-      body: JSON.stringify({
-        strategy: strategy.value,
-        entries: entries.value.map((e, i) => ({
+      body: JSON.stringify(
+        entries.value.map((e, i) => ({
           modelDbId: e.modelDbId,
           priority: i,
           enabled: e.enabled !== false,
         })),
-      }),
+      ),
     })
     flash.value = 'Fallback chain saved'
     await load()
@@ -86,7 +96,8 @@ function move(i: number, dir: -1 | 1) {
         <select v-model="strategy" class="select">
           <option value="balanced">balanced</option>
           <option value="quality">quality</option>
-          <option value="speed">speed</option>
+          <option value="fastest">fastest</option>
+          <option value="reliability">reliability</option>
           <option value="manual">manual</option>
         </select>
       </div>

@@ -1,25 +1,29 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { apiFetch } from '@/lib/api'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const models = ref<any[]>([])
-const model = ref('')
+/** Selection key: "auto" or `${platform}::${modelId}` */
+const selection = ref('auto')
 const prompt = ref('Say hello in one sentence.')
 const messages = ref<{ role: string; content: string }[]>([])
 const busy = ref(false)
 const error = ref('')
 
+const selected = computed(() => {
+  if (selection.value === 'auto') return null
+  return models.value.find((m) => `${m.platform}::${m.modelId}` === selection.value) ?? null
+})
+
 onMounted(async () => {
   try {
-    const res = await apiFetch<{ data: any[] }>('/api/models?limit=200')
-    models.value = res.data || (res as any) || []
-    if (Array.isArray(res)) models.value = res as any
-    const list = (res as any).data ?? res
-    if (Array.isArray(list) && list.length) {
-      models.value = list
-      model.value = list[0].modelId || list[0].id || ''
+    const res = await apiFetch<any>('/api/models')
+    const list = Array.isArray(res) ? res : res.data ?? []
+    models.value = list
+    if (list.length) {
+      selection.value = `${list[0].platform}::${list[0].modelId}`
     }
   } catch (e: any) {
     error.value = e.message
@@ -32,10 +36,15 @@ async function send() {
   error.value = ''
   const user = { role: 'user', content: prompt.value }
   messages.value.push(user)
-  const body = {
-    model: model.value || 'auto',
+  const body: Record<string, unknown> = {
     messages: messages.value,
     stream: false,
+  }
+  if (selected.value) {
+    body.model = selected.value.modelId
+    body.provider = selected.value.platform
+  } else {
+    body.model = 'auto'
   }
   try {
     const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/v1/chat/completions`, {
@@ -66,11 +75,15 @@ async function send() {
     <div class="panel panel-pad stack">
       <div class="row">
         <div class="field" style="min-width: 16rem; flex: 1">
-          <label>Model</label>
-          <select v-model="model" class="select">
+          <label>Deployment</label>
+          <select v-model="selection" class="select">
             <option value="auto">auto</option>
-            <option v-for="m in models" :key="m.id || m.modelId" :value="m.modelId || m.id">
-              {{ m.displayName || m.modelId || m.id }} ({{ m.platform }})
+            <option
+              v-for="m in models"
+              :key="`${m.platform}::${m.modelId}`"
+              :value="`${m.platform}::${m.modelId}`"
+            >
+              {{ m.displayName || m.modelId }} ({{ m.platform }})
             </option>
           </select>
         </div>

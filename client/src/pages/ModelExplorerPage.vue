@@ -53,6 +53,18 @@ async function syncSources() {
   }
 }
 
+function contextValue(d: any): string | number {
+  if (d.contextWindow != null) return d.contextWindow
+  const metrics = Array.isArray(d.metrics) ? d.metrics : []
+  const hit = metrics.find((m: any) => m.metric === 'context.total')
+  const raw = hit?.value?.value ?? hit?.value
+  return raw ?? '—'
+}
+
+function matchStatus(m: any): string {
+  return m.status || m.matchStatus || m.decision || 'unmatched'
+}
+
 async function simulate() {
   busy.value = true
   try {
@@ -95,9 +107,9 @@ async function simulate() {
           <thead><tr><th>Platform</th><th>Model</th><th>Context</th><th>Free</th></tr></thead>
           <tbody>
             <tr v-for="d in (g.deployments || g.models)" :key="d.id || d.modelId">
-              <td>{{ d.platform }}</td>
+              <td>{{ d.provider || d.platform }}</td>
               <td>{{ d.modelId || d.displayName }}</td>
-              <td>{{ d.contextWindow || d.metrics?.['context.total']?.value || '—' }}</td>
+              <td>{{ contextValue(d) }}</td>
               <td>{{ d.freeTier ?? d.free ?? '—' }}</td>
             </tr>
           </tbody>
@@ -133,7 +145,7 @@ async function simulate() {
           <tr v-for="m in matches" :key="m.id">
             <td>{{ m.source }}</td>
             <td>{{ m.sourceModelId || m.modelId }}</td>
-            <td>{{ m.status || m.matchStatus }}</td>
+            <td>{{ matchStatus(m) }}</td>
           </tr>
         </tbody>
       </table>

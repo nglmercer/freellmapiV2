@@ -143,11 +143,19 @@ async fn public_index_preserves_scores_and_does_not_invent_missing_fields() {
         .any(|r| r.metric == "performance.ttft_ms" && r.value == MetricValue::Number(650.0)));
     assert!(rows.iter().any(|r| r.metric == "benchmark.public.coding"));
     assert!(!rows.iter().any(|r| r.metric == "benchmark.public.agentic"));
-    assert!(rows.iter().all(|r| {
-        r.source_model_id == "gemini-2.5-pro::google::gemini-2.5-pro"
-            && r.benchmark_version.as_deref() == Some("1.0.0")
+    assert!(rows.iter().all(|r| r.benchmark_version.as_deref() == Some("1.0.0")));
+    assert!(rows.iter().any(|r| {
+        r.source_model_id == "gemini-2.5-pro"
+            && r.metric.starts_with("benchmark.public.")
+            && r.scope
+                == server::services::model_metadata::types::MetricScope::CanonicalModel
     }));
-    assert!(rows.iter().any(|r| r.provider.as_deref() == Some("google")));
+    assert!(rows.iter().any(|r| {
+        r.source_model_id == "gemini-2.5-pro::google::gemini-2.5-pro"
+            && r.provider.as_deref() == Some("google")
+            && r.scope
+                == server::services::model_metadata::types::MetricScope::ProviderDeployment
+    }));
 }
 #[tokio::test]
 async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
@@ -158,9 +166,30 @@ async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
         let mut conn = db().lock().await;
         persistence::ingest(&mut conn, "public-index", &rows).unwrap();
     }
-    let (canonical, observation) = {
+    let (canonical, observation, source_model_id) = {
         let conn = db().lock().await;
-        (conn.query_row("SELECT canonical_model_id FROM models WHERE id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),conn.query_row("SELECT MIN(id) FROM model_metadata_observations WHERE source='public-index'",[],|r|r.get::<_,i64>(0)).unwrap())
+        let observation = conn
+            .query_row(
+                "SELECT MIN(id) FROM model_metadata_observations WHERE source='public-index' AND source_model_id LIKE '%::%'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        let source_model_id = conn
+            .query_row(
+                "SELECT source_model_id FROM model_metadata_observations WHERE id=?1",
+                [observation],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap();
+        let canonical = conn
+            .query_row(
+                "SELECT canonical_model_id FROM models WHERE id=?1",
+                [id],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        (canonical, observation, source_model_id)
     };
     let response = common::post_json(
         &app.app,
@@ -172,7 +201,11 @@ async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     assert_eq!(response.status, 200, "{}", response.text);
     let mut conn = db().lock().await;
     persistence::ingest(&mut conn, "public-index", &rows).unwrap();
-    let alias:(i64,bool)=conn.query_row("SELECT canonical_model_id,verified FROM model_aliases WHERE source='public-index' AND source_model_id='gemini-2.5-pro::google::gemini-2.5-pro'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let alias:(i64,bool)=conn.query_row(
+        "SELECT canonical_model_id,verified FROM model_aliases WHERE source='public-index' AND source_model_id=?1",
+        [&source_model_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).unwrap();
     assert_eq!(alias, (canonical, true));
     let audits: i64 = conn
         .query_row("SELECT COUNT(*) FROM metadata_match_audit", [], |r| {

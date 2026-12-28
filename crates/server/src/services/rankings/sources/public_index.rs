@@ -15,6 +15,13 @@ use crate::services::rankings::types::{
 
 const DEFAULT_RELATIVE: &str = "public-index/data/model-index.json";
 
+/// Compiled-in copy of the repository seed index so packaged binaries still
+/// enrich rankings when `public-index/` was not copied next to the executable.
+const EMBEDDED_INDEX: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../public-index/data/model-index.json"
+));
+
 #[derive(Debug, Deserialize)]
 struct IndexFile {
     models: Vec<IndexModel>,
@@ -140,13 +147,22 @@ pub fn parse_public_index(
 }
 
 pub fn load_from_path(path: &Path) -> Result<Vec<ExternalBenchmark>, RankingError> {
-    let body = std::fs::read_to_string(path).map_err(|error| {
-        RankingError::Http(format!(
-            "unable to read public model index {}: {error}",
-            path.display()
-        ))
-    })?;
-    parse_public_index(&body, Utc::now())
+    match std::fs::read_to_string(path) {
+        Ok(body) => parse_public_index(&body, Utc::now()),
+        Err(error) => {
+            tracing::warn!(
+                path = %path.display(),
+                %error,
+                "public model index missing on disk; using embedded fallback"
+            );
+            parse_public_index(EMBEDDED_INDEX, Utc::now())
+        }
+    }
+}
+
+/// Returns the embedded seed document (for tests and packaged fallbacks).
+pub fn embedded_index_json() -> &'static str {
+    EMBEDDED_INDEX
 }
 
 #[derive(Clone, Debug, Default)]

@@ -9,20 +9,40 @@
       "family": "gemini",
       "publisher": "google",
       "lastVerified": "2026-04-28T00:00:00Z",
-      "quality": { "intelligenceScore": 65.4, "codingScore": 55.0, "agenticScore": null },
-      "performance": { "outputTokensPerSec": 85.2, "ttftMs": 650.0 },
+      "quality": {
+        "intelligenceScore": 65.4,
+        "codingScore": 55.0,
+        "agenticScore": null
+      },
+      "performance": {
+        "outputTokensPerSec": 85.2,
+        "ttftMs": 650.0
+      },
       "deployments": [
         {
           "platform": "google",
           "modelId": "gemini-2.5-pro",
           "freeTier": true,
           "contextWindow": 1048576,
-          "capabilities": { "chat": true, "tools": true, "vision": true, "reasoning": true },
-          "pricing": { "inputPerMillionUsd": 1.25, "outputPerMillionUsd": 10.0, "currency": "USD" }
+          "capabilities": {
+            "chat": true,
+            "tools": true,
+            "vision": true,
+            "reasoning": true
+          },
+          "pricing": {
+            "inputPerMillionUsd": 1.25,
+            "outputPerMillionUsd": 10.0,
+            "currency": "USD"
+          }
         }
       ],
       "sources": [
-        { "name": "fixture", "url": "https://example.com/fixture", "retrievedAt": "2026-04-28T00:00:00Z" }
+        {
+          "name": "Google AI Studio",
+          "url": "https://ai.google.dev/gemini-api/docs/models",
+          "retrievedAt": "2026-04-28T00:00:00Z"
+        }
       ],
       "notes": "test fixture"
     }

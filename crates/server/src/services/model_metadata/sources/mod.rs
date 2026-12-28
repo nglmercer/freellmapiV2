@@ -540,6 +540,50 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                     .get("id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| MetadataError::new("malformed"))?;
+                let observed = model
+                    .get("lastVerified")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let version = data.get("version").and_then(Value::as_str).map(str::to_owned);
+                // Model-wide quality/performance once per canonical id.
+                let mut canonical_builder = Builder {
+                    source: "public-index".into(),
+                    key: canonical.to_owned(),
+                    model: canonical.to_owned(),
+                    provider: None,
+                    hint: Some(canonical.to_owned()),
+                    observed: observed.clone(),
+                    version: version.clone(),
+                    scope: MetricScope::CanonicalModel,
+                    rows: Vec::new(),
+                };
+                if let Some(n) = model
+                    .pointer("/quality/intelligenceScore")
+                    .and_then(number)
+                {
+                    canonical_builder.add(
+                        "benchmark.public.intelligence",
+                        MetricValue::Number(n),
+                        None,
+                    );
+                }
+                if let Some(n) = model.pointer("/quality/codingScore").and_then(number) {
+                    canonical_builder.add("benchmark.public.coding", MetricValue::Number(n), None);
+                }
+                if let Some(n) = model.pointer("/quality/agenticScore").and_then(number) {
+                    canonical_builder.add("benchmark.public.agentic", MetricValue::Number(n), None);
+                }
+                if let Some(n) = model
+                    .pointer("/performance/outputTokensPerSec")
+                    .and_then(number)
+                {
+                    canonical_builder.add("performance.output_tps", MetricValue::Number(n), None);
+                }
+                if let Some(n) = model.pointer("/performance/ttftMs").and_then(number) {
+                    canonical_builder.add("performance.ttft_ms", MetricValue::Number(n), None);
+                }
+                result.extend(canonical_builder.rows);
+
                 let deployments = model
                     .get("deployments")
                     .and_then(Value::as_array)
@@ -559,35 +603,11 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                         model: model_id.into(),
                         provider: Some(platform.to_owned()),
                         hint: Some(canonical.to_owned()),
-                        observed: model
-                            .get("lastVerified")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned),
-                        version: data.get("version").and_then(Value::as_str).map(str::to_owned),
-                        scope: MetricScope::CanonicalModel,
+                        observed: observed.clone(),
+                        version: version.clone(),
+                        scope: MetricScope::ProviderDeployment,
                         rows: Vec::new(),
                     };
-                    if let Some(n) = model
-                        .pointer("/quality/intelligenceScore")
-                        .and_then(number)
-                    {
-                        b.add("benchmark.public.intelligence", MetricValue::Number(n), None);
-                    }
-                    if let Some(n) = model.pointer("/quality/codingScore").and_then(number) {
-                        b.add("benchmark.public.coding", MetricValue::Number(n), None);
-                    }
-                    if let Some(n) = model.pointer("/quality/agenticScore").and_then(number) {
-                        b.add("benchmark.public.agentic", MetricValue::Number(n), None);
-                    }
-                    if let Some(n) = model
-                        .pointer("/performance/outputTokensPerSec")
-                        .and_then(number)
-                    {
-                        b.add("performance.output_tps", MetricValue::Number(n), None);
-                    }
-                    if let Some(n) = model.pointer("/performance/ttftMs").and_then(number) {
-                        b.add("performance.ttft_ms", MetricValue::Number(n), None);
-                    }
                     if let Some(n) = deployment.get("contextWindow").and_then(number) {
                         b.add("context.total", MetricValue::Number(n), None);
                     }

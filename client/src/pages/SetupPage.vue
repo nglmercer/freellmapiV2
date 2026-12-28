@@ -7,31 +7,39 @@ import ProviderWizard from '@/components/ProviderWizard.vue'
 const router = useRouter()
 const step = ref(0)
 const showWizard = ref(false)
-const unifiedKey = ref('')
+const proxyKeyName = ref('')
+const issuedKey = ref('')
 const flash = ref('')
 const error = ref('')
+const busy = ref(false)
+
+async function issueProxyKey() {
+  const name = proxyKeyName.value.trim() || 'default'
+  const res = await apiFetch<{ key: string }>('/api/auth/api-key/create', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+  issuedKey.value = res.key
+  flash.value = 'Proxy API key created — copy it now; it will not be shown again.'
+}
 
 async function complete() {
+  busy.value = true
+  error.value = ''
   try {
-    if (unifiedKey.value) {
-      await apiFetch('/api/settings/api-keys', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'default', key: unifiedKey.value }),
-      }).catch(() => null)
+    if (proxyKeyName.value.trim() && !issuedKey.value) {
+      await issueProxyKey()
     }
-    await apiFetch('/api/settings/setup-status', {
+    await apiFetch('/api/settings/setup-complete', {
       method: 'POST',
-      body: JSON.stringify({ completed: true }),
-    }).catch(async () => {
-      await apiFetch('/api/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ setupCompleted: true }),
-      })
+      body: JSON.stringify({}),
     })
     flash.value = 'Setup complete'
     await router.replace('/playground')
   } catch (e: any) {
     error.value = e.message
+  } finally {
+    busy.value = false
   }
 }
 </script>
@@ -40,7 +48,7 @@ async function complete() {
   <div class="auth-wrap">
     <div class="panel panel-pad auth-card stack" style="width:min(560px,100%)">
       <div class="row"><span class="brand-dot" /><strong class="brand-name">FreeLLMAPI setup</strong></div>
-      <p class="muted">Add provider keys, optionally create a proxy API key, then start routing free-tier models. Quality metadata is loaded from the public model index in-repo — no Artificial Analysis account needed.</p>
+      <p class="muted">Add provider keys, optionally create a proxy API key, then start routing free-tier models. Quality metadata is loaded from the public model index in-repo.</p>
       <div class="tabs">
         <button type="button" class="tab" :class="{ active: step === 0 }" @click="step = 0">1. Welcome</button>
         <button type="button" class="tab" :class="{ active: step === 1 }" @click="step = 1">2. Keys</button>
@@ -53,14 +61,21 @@ async function complete() {
       <div v-else-if="step === 1" class="stack">
         <button class="btn" @click="showWizard = true">Open provider wizard</button>
         <div class="field">
-          <label>Optional proxy API key name/value note</label>
-          <input v-model="unifiedKey" class="input" placeholder="Leave blank to create later in Keys" />
+          <label>Optional proxy API key name</label>
+          <input v-model="proxyKeyName" class="input" placeholder="default" />
+        </div>
+        <p class="muted">Leave blank to skip. Keys are created via Better Auth and shown once.</p>
+        <div v-if="issuedKey" class="flash">
+          <div class="muted">New proxy key</div>
+          <code style="word-break:break-all">{{ issuedKey }}</code>
         </div>
         <button class="btn btn-primary" @click="step = 2">Next</button>
       </div>
       <div v-else class="stack">
         <p class="muted">You can refine fallback order and sync the public index from Models anytime.</p>
-        <button class="btn btn-primary" @click="complete">Enter dashboard</button>
+        <button class="btn btn-primary" :disabled="busy" @click="complete">
+          {{ busy ? 'Finishing…' : 'Enter dashboard' }}
+        </button>
       </div>
       <p v-if="flash" class="flash">{{ flash }}</p>
       <p v-if="error" style="color:var(--danger)">{{ error }}</p>

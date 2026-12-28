@@ -12,7 +12,7 @@ onMounted(async () => {
   try {
     summary.value = await apiFetch('/api/analytics/summary')
     const tl = await apiFetch<any>('/api/analytics/timeline')
-    timeline.value = tl.data || tl || []
+    timeline.value = Array.isArray(tl) ? tl : tl.data || []
   } catch (e: any) {
     error.value = e.message
   }
@@ -29,26 +29,27 @@ onMounted(async () => {
     <div class="row">
       <div class="panel panel-pad" style="flex:1;min-width:10rem">
         <div class="muted">Requests</div>
-        <strong style="font-size:1.4rem">{{ summary?.totalRequests ?? summary?.requests ?? '—' }}</strong>
+        <strong style="font-size:1.4rem">{{ summary?.totalRequests ?? '—' }}</strong>
       </div>
       <div class="panel panel-pad" style="flex:1;min-width:10rem">
-        <div class="muted">Errors</div>
-        <strong style="font-size:1.4rem">{{ summary?.errors ?? summary?.errorCount ?? '—' }}</strong>
+        <div class="muted">Input tokens</div>
+        <strong style="font-size:1.4rem">{{ summary?.totalInputTokens ?? '—' }}</strong>
       </div>
       <div class="panel panel-pad" style="flex:1;min-width:10rem">
-        <div class="muted">Tokens</div>
-        <strong style="font-size:1.4rem">{{ summary?.tokens ?? summary?.totalTokens ?? '—' }}</strong>
+        <div class="muted">Output tokens</div>
+        <strong style="font-size:1.4rem">{{ summary?.totalOutputTokens ?? '—' }}</strong>
       </div>
     </div>
     <div class="panel panel-pad">
       <h2 style="margin:0 0 0.75rem;font-size:1rem">Timeline</h2>
       <table class="table">
-        <thead><tr><th>Time</th><th>Count</th><th>Errors</th></tr></thead>
+        <thead><tr><th>Time</th><th>Requests</th><th>Success</th><th>Failures</th></tr></thead>
         <tbody>
           <tr v-for="(p,i) in timeline" :key="i">
-            <td>{{ p.bucket || p.time || p.ts }}</td>
-            <td>{{ p.count || p.requests }}</td>
-            <td>{{ p.errors || 0 }}</td>
+            <td>{{ p.timestamp }}</td>
+            <td>{{ p.requests }}</td>
+            <td>{{ p.successCount }}</td>
+            <td>{{ p.failureCount }}</td>
           </tr>
         </tbody>
       </table>

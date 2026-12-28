@@ -1,28 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { apiFetch } from '@/lib/api'
+import { PLATFORMS } from '@/lib/platforms'
 
 const emit = defineEmits<{ close: [] }>()
 const step = ref<'providers' | 'key'>('providers')
-const platforms = ref<string[]>([])
-const selected = ref('')
+const platforms = PLATFORMS
+const selected = ref(PLATFORMS[0]?.value || 'groq')
 const key = ref('')
 const label = ref('')
 const error = ref('')
 const busy = ref(false)
-
-onMounted(async () => {
-  try {
-    const res = await apiFetch<any>('/api/keys/platforms').catch(() => null)
-    platforms.value = res?.platforms || res || [
-      'google','groq','cerebras','sambanova','nvidia','mistral','openrouter','github','cohere','cloudflare','zhipu'
-    ]
-    selected.value = platforms.value[0] || 'groq'
-  } catch {
-    platforms.value = ['google','groq','cerebras','mistral','openrouter']
-    selected.value = 'groq'
-  }
-})
 
 async function saveKey() {
   busy.value = true
@@ -57,7 +45,7 @@ async function saveKey() {
         <div class="field">
           <label>Platform</label>
           <select v-model="selected" class="select">
-            <option v-for="p in platforms" :key="p" :value="p">{{ p }}</option>
+            <option v-for="p in platforms" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
         </div>
         <button class="btn btn-primary" @click="step = 'key'">Next</button>

@@ -17,10 +17,12 @@ async function refresh() {
       ready.value = true
       return
     }
-    const setup = await apiFetch<{ completed: boolean }>('/api/settings/setup-status')
-    needsSetup.value = !setup.completed
+    const setup = await apiFetch<{ isSetup: boolean; keyCount: number }>(
+      '/api/settings/setup-status',
+    )
+    needsSetup.value = !setup.isSetup
     authed.value = true
-    if (!setup.completed && router.currentRoute.value.path !== '/setup') {
+    if (!setup.isSetup && router.currentRoute.value.path !== '/setup') {
       await router.replace('/setup')
     }
   } catch {
