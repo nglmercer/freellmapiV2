@@ -16,16 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - name: Install dependencies and build dashboard
         run: |
-          npm ci
-          npm run build:client
+          bun install --frozen-lockfile
+          bun run build:client
 
       - name: Install tray native dependencies
         run: |
@@ -54,8 +55,9 @@ jobs:
           cp target/release/freellmapi-cli "$stage/freellmapi-cli"
           cp target/release/freellmapi-tray "$stage/freellmapi-tray"
           cp -R client/dist "$stage/client/dist"
+          cp -R public-index "$stage/public-index"
           cp config.example.toml README.md LICENSE "$stage/"
-          printf '%s\n'             '# FreeLLMAPI portable server'             ''             'Run `./freellmapi` from this directory and open http://127.0.0.1:3001.'             'The dashboard, server configuration, and SQLite database live beside the binary.'             '`freellmapi-cli` is a small OpenAI-compatible client.'             '`freellmapi-tray` is the optional desktop tray launcher.'             'Install the OpenSSL 3 runtime libraries if your distribution does not include them.'             > "$stage/README-release.md"
+          printf '%s\n'             '# FreeLLMAPI portable server'             ''             'Run `./freellmapi` from this directory and open http://127.0.0.1:3001.'             'The dashboard, server configuration, and SQLite database live beside the binary.'             '`public-index/` is the agent-maintained model catalog used for ranking enrichment.'             '`freellmapi-cli` is a small OpenAI-compatible client.'             '`freellmapi-tray` is the optional desktop tray launcher.'             'Install the OpenSSL 3 runtime libraries if your distribution does not include them.'             > "$stage/README-release.md"
           mkdir -p dist
           archive="$(realpath dist)/freellmapi-linux-x86_64.tar.gz"
           tar -C "$stage" -czf "$archive" .
@@ -83,7 +85,7 @@ jobs:
           pid=$!
           ok=0
           for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:38131/api/ping >/dev/null 2>&1               && curl -fsS http://127.0.0.1:38131/ 2>/dev/null | grep -q '<div id="root"'; then
+            if curl -fsS http://127.0.0.1:38131/api/ping >/dev/null 2>&1               && curl -fsS http://127.0.0.1:38131/ 2>/dev/null | grep -q '<div id="app"'; then
               ok=1
               break
             fi
@@ -114,17 +116,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - name: Install dependencies and build dashboard
         shell: pwsh
         run: |
-          npm ci
-          npm run build:client
+          bun install --frozen-lockfile
+          bun run build:client
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
@@ -146,12 +149,14 @@ jobs:
           Copy-Item target/release/freellmapi-cli.exe "$stage/freellmapi-cli.exe"
           Copy-Item target/release/freellmapi-tray.exe "$stage/freellmapi-tray.exe"
           Copy-Item client/dist "$stage/client/dist" -Recurse
+          Copy-Item public-index "$stage/public-index" -Recurse
           Copy-Item config.example.toml, README.md, LICENSE $stage
           @(
             '# FreeLLMAPI portable server',
             '',
             'Run `freellmapi.exe` from this directory and open http://127.0.0.1:3001.',
             'The dashboard, server configuration, and SQLite database live beside the binary.',
+            '`public-index/` is the agent-maintained model catalog used for ranking enrichment.',
             '`freellmapi-cli.exe` is a small OpenAI-compatible client.',
             '`freellmapi-tray.exe` is the optional desktop tray launcher.'
           ) | Set-Content "$stage/README-release.md"
@@ -191,7 +196,7 @@ jobs:
             try {
               Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/api/ping" -TimeoutSec 2 | Out-Null
               $dashboard = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:38132/" -TimeoutSec 2
-              if ($dashboard.Content -match '<div id="root"') {
+              if ($dashboard.Content -match '<div id="app"') {
                 $ok = $true
                 break
               }

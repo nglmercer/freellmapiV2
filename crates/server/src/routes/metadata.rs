@@ -381,10 +381,14 @@ pub async fn detail(Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(sql_error)?;
+    let model_index = metadata::model_index::enabled(&conn)
+        .map_err(sql_error)?
+        .then(|| metadata::model_index::evidence(&platform, &model))
+        .flatten();
     let performance = crate::services::telemetry::load_performance(&conn, &platform, &model)
         .map_err(sql_error)?;
     Ok(Json(
-        json!({"id":id,"metrics":metrics,"candidates":persistence::candidates_for(&conn,id).map_err(sql_error)?,"performance":performance,"windows":crate::services::telemetry::rolling_summaries(&conn,&platform,&model).map_err(sql_error)?}),
+        json!({"id":id,"metrics":metrics,"modelIndex":model_index,"candidates":persistence::candidates_for(&conn,id).map_err(sql_error)?,"performance":performance,"windows":crate::services::telemetry::rolling_summaries(&conn,&platform,&model).map_err(sql_error)?}),
     ))
 }
 pub async fn history(Path(id): Path<i64>, Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
@@ -416,9 +420,27 @@ pub async fn compare(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
         return Err(ApiError::new(400, "Compare 2..4 positive model ids"));
     }
     let conn = db().lock().await;
+    let show_index = metadata::model_index::enabled(&conn).map_err(sql_error)?;
     let rows = ids
         .into_iter()
-        .map(|id| persistence::metrics_for(&conn, id).map(|m| json!({"id":id,"metrics":m})))
+        .map(|id| {
+            let metrics = persistence::metrics_for(&conn, id)?;
+            let index = if show_index {
+                conn.query_row(
+                    "SELECT platform, model_id FROM models WHERE id=?1",
+                    [id],
+                    |r| {
+                        Ok(metadata::model_index::evidence(
+                            &r.get::<_, String>(0)?,
+                            &r.get::<_, String>(1)?,
+                        ))
+                    },
+                )?
+            } else {
+                None
+            };
+            Ok(json!({"id":id,"metrics":metrics,"modelIndex":index}))
+        })
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(sql_error)?;
     Ok(Json(json!({"data":rows})))
@@ -495,7 +517,7 @@ async fn explorer(Query(p): Query<Page>) -> Result<Json<Value>, ApiError> {
         Some("context") => "MAX(m.context_window) DESC",
         Some("quality") => "MAX(m.intelligence_score) DESC",
         Some("recency") => "MAX(m.last_synced_at) DESC",
-        Some("coding") => "MAX((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='c:'||m.canonical_model_id AND e.metric='benchmark.aa.coding')) DESC",
+        Some("coding") => "MAX((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='c:'||m.canonical_model_id AND e.metric='benchmark.public.coding')) DESC",
         Some("speed") => "MAX((SELECT ewma_output_tps FROM model_performance WHERE platform=m.platform AND model_id=m.model_id AND sample_count>=5)) DESC",
         Some("ttft") => "MIN((SELECT ewma_ttft_ms FROM model_performance WHERE platform=m.platform AND model_id=m.model_id AND sample_count>=5)) ASC NULLS LAST",
         Some("price") => "MIN((SELECT json_extract(o.value_json,'$.value') FROM model_metadata_effective e JOIN model_metadata_observations o ON o.id=e.observation_id WHERE e.target_key='d:'||m.id AND e.metric='price.input')) ASC NULLS LAST",

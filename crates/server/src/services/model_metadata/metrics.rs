@@ -10,7 +10,7 @@ pub struct MetricDefinition {
     pub cross_source_comparable: bool,
 }
 pub fn definition(key: &str) -> Option<MetricDefinition> {
-    let (kind, unit, direction, comparable) = if key.starts_with("benchmark.aa.")
+    let (kind, unit, direction, comparable) = if key.starts_with("benchmark.public.")
         || key.starts_with("benchmark.manual.")
     {
         ("number", "index", "higher", false)

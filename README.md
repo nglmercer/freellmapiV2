@@ -1,6 +1,6 @@
 # FreeLLMAPI V2
 
-FreeLLMAPI is a Rust backend with an OpenAI-compatible API and a React/Vite administration client. It aggregates free-tier models from Google, Groq, Cerebras, SambaNova, NVIDIA, Mistral, OpenRouter, GitHub Models, Cohere, Cloudflare, Z.ai, and custom OpenAI-compatible providers.
+FreeLLMAPI is a Rust backend with an OpenAI-compatible API and a Vue 3 / Vize / WindRust administration client. It aggregates free-tier models from Google, Groq, Cerebras, SambaNova, NVIDIA, Mistral, OpenRouter, GitHub Models, Cohere, Cloudflare, Z.ai, and custom OpenAI-compatible providers.
 
 ## Architecture
 
@@ -9,10 +9,10 @@ FreeLLMAPI is a Rust backend with an OpenAI-compatible API and a React/Vite admi
 - `crates/getmodelsapi` — Rust model discovery, scraping, filtering, enrichment, caching, and serialization.
 - `crates/tray` — lightweight native desktop tray launcher, kept separate so tray builds do not compile the server dependency tree.
 - `crates/env` — small shared runtime path-discovery crate used by the server and tray launcher.
-- `client` — React/Vite/TypeScript dashboard.
+- `client` — Vue 3 / Vize / WindRust / TypeScript dashboard (Bun).
 - `shared` — TypeScript types shared with the dashboard.
 
-The backend and model-discovery implementations are entirely Rust. The frontend remains TypeScript as intended.
+The backend and model-discovery implementations are entirely Rust. The frontend remains TypeScript (Vue SFCs) as intended.
 
 ## Use as a Rust library
 
@@ -69,8 +69,8 @@ API while keeping HTTP `/v1` as the language-neutral application interface.
 ## Requirements
 
 - Rust stable
-- Node.js 20+
-- npm
+- Bun 1.4+
+- (Node is optional; Bun runs client scripts)
 - SQLite support provided by the Rust dependencies
 
 ## Development
@@ -79,13 +79,13 @@ API while keeping HTTP `/v1` as the language-neutral application interface.
 git clone https://github.com/nglmercer/freellmapiV2
 cd freellmapiV2
 
-npm install
-npm run build:client
+bun install
+bun run build:client
 
 cargo run -p server
 ```
 
-The API listens on `127.0.0.1:3001` by default. The dashboard development server can be started with `npm run dev:client`.
+The API listens on `127.0.0.1:3001` by default. The dashboard development server can be started with `bun run dev:client`.
 
 ## Rust checks
 
@@ -100,7 +100,7 @@ Network-dependent provider smoke tests are intentionally excluded from normal te
 ## Release build
 
 ```bash
-npm run build:client
+bun run build:client
 cargo build --release -p server
 ./target/release/server
 ```
@@ -181,6 +181,27 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$base/api/account/create" \
   -d '{"username":"other","password":"not-allowed"}'
 ```
 
+## Dashboard acceptance tests
+
+Run these after installing Bun, Node 24, Rust and the project dependencies.
+
+```bash
+bun run demo:install
+bun run test:dashboard
+```
+
+Each suite starts the Rust dashboard on loopback with its own temporary SQLite
+database. Background sync is off. Playwright exercises account sessions, setup,
+provider and model administration, routing, media declarations and analytics.
+Upstream chat, media generation, credential checks and external sync use fixtures.
+No provider key is required.
+
+To rerun an individual suite after a build, use `node demo/parity.mjs play`.
+The `baseline` suite replays eight workflows shared with the React dashboard.
+Set `DASHBOARD_DIST` to a reference build to compare those actions. Set
+`DASHBOARD_EVIDENCE` to an output directory for desktop and mobile screenshots
+from the `smoke` suite. Set `CHROMIUM_PATH` to use a system Chromium executable.
+
 ## Playwright onboarding demo
 
 The Playwright demo is both a short guided onboarding recording and a
@@ -191,9 +212,9 @@ opens the playground, verifies authenticated `/v1/models`, and captures
 screenshots plus video.
 
 ```bash
-npm install
-npm run demo:install
-npm run demo
+bun install
+bun run demo:install
+bun run demo
 ```
 
 Artifacts are written to `demo-artifacts/latest` (ignored by git). Set
@@ -210,7 +231,7 @@ needed: the launcher keeps generated runtime state in the platform's local
 application-data directory.
 
 ```bash
-npm run build:desktop
+bun run build:desktop
 ./target/release/freellmapi-tray
 ```
 
@@ -266,7 +287,7 @@ as a starting point. Sections:
 - `[dashboard]`: `origins`, an allowlist for cross-origin dashboard requests.
 - `[limits]`: `v1_max_body_bytes` and `v1_media_max_body_bytes`.
 - `[media]`: `max_concurrency`.
-- `[sources]`: `huggingface_metadata_repos`, `artificial_analysis_url`.
+- `[sources]`: `huggingface_metadata_repos`, `public_model_index`.
 
 Unknown keys are rejected, so a typo stops startup with a message that names the
 field. The file never holds secrets.
@@ -274,7 +295,7 @@ field. The file never holds secrets.
 Secrets are never read from `config.toml`. They are managed in the dashboard or
 stored encrypted in the database:
 
-- Provider API keys and the benchmark (Artificial Analysis) key are added in
+- Provider API keys are added in
   **Configure providers**.
 - The provider-key encryption key and the session/auth signing secret are generated
   on first start and stored in the database.
@@ -300,7 +321,7 @@ Authentication uses [Better Auth for Rust](https://github.com/nglmercer/better-a
 - **OpenAI-compatible API (`/v1/*`):** create API keys on the Keys page. Send one
   as `Authorization: Bearer <key>` or `x-api-key: <key>`. Keys can be revoked
   there. A dashboard session also works, which is how the playground calls `/v1`.
-- Browser-based local development with Vite (`npm run dev:client`) works with no
+- Browser-based local development with Vite (`bun run dev:client`) works with no
   extra configuration.
 
 ### Database compatibility
@@ -333,7 +354,7 @@ also require an API key or a dashboard session. They serve only models declared
 through `/api/media-models`. See [docs/multimodal.md](docs/multimodal.md) for the
 endpoints, capabilities, fallback rules, and limitations.
 
-Ranking enrichment uses the Artificial Analysis Free endpoint by default and reuses a successful source snapshot for 24 hours during scheduled model syncs. The administrative ranking-sync endpoint forces a fresh fetch.
+Ranking enrichment loads `public-index/data/model-index.json` by default and reuses a successful source snapshot for 24 hours during scheduled model syncs. The administrative ranking-sync endpoint forces a fresh read.
 
 The server supports streaming and non-streaming responses, tool calls, multimodal messages, parallel non-streaming choices, fallback routing, sticky sessions, rate limiting, and request analytics.
 
@@ -405,8 +426,16 @@ GETMODELS_NETWORK_TESTS=1 cargo test -p getmodelsapi --test getmodels -- --nocap
 
 ## Model intelligence
 
-Open **Models** for the canonical model explorer, deployment evidence, source controls,
-comparison, match review, and routing simulation/policy settings. Artificial Analysis
-and Models.dev are the default sources; OpenRouter, LiteLLM, and targeted public Hugging
-Face metadata are opt-in. See [model intelligence](docs/model-intelligence.md) for
-migration compatibility, API contracts, source attribution, metric units, and validation.
+The Models dashboard covers explorer, sources, match review, and routing simulation.
+
+**Models → Metrics and local performance** shows the bundled
+[RemakeLive Model Index](https://remakelive.github.io/model-index/) for exact
+provider and model IDs. View catalog limits and prices, expand dated LiveBench
+tasks, compare runs or follow **Contribute evidence** to draft a public correction.
+Short external probes remain separate from local speed. Unknowns stay blank.
+See [coverage, attribution and update instructions](public-index/NOTICE.md).
+
+The local [ranking index](docs/AGENT_INDEXING.md) remains editable. Models.dev,
+OpenRouter and LiteLLM are enabled by default for metadata refresh. Hugging Face
+is optional. See [model intelligence](docs/model-intelligence.md) for the evidence contract.
+

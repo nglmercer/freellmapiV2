@@ -15,7 +15,7 @@ use crate::db::seed::{UNRANKED_INTELLIGENCE, UNRANKED_SPEED};
 use crate::services::rankings::match_ids::{
     canonical_id_for_local, identity, publisher_from_model_id, ModelIdentity,
 };
-use crate::services::rankings::sources::artificial_analysis::ArtificialAnalysisProvider;
+use crate::services::rankings::sources::public_index::PublicIndexProvider;
 use crate::services::rankings::types::{ExternalBenchmark, RankingSourceProvider};
 use crate::services::telemetry::PerformanceSnapshot;
 
@@ -87,7 +87,7 @@ fn cache_is_fresh(timestamp: &str) -> bool {
 fn source_priority(source: Option<&str>) -> i32 {
     match source {
         Some("manual") => 0,
-        Some("artificial-analysis") => 1,
+        Some("public-index") => 1,
         Some("livebench") => 2,
         Some("local-evaluation") => 3,
         Some("local-observed") => 0,
@@ -360,6 +360,24 @@ fn add_lookup<K: Eq + Hash>(map: &mut HashMap<K, Option<usize>>, key: K, index: 
     }
 }
 
+// Public-index deployments use canonical::platform::modelId. A synthetic
+// platform prefix must not demote the original bare ID to a fuzzy match.
+// Derive the extra key here so cached benchmarks and reviewed aliases agree.
+fn benchmark_keys(benchmark: &ExternalBenchmark) -> impl Iterator<Item = &str> {
+    let slug = benchmark.source_slug.as_deref();
+    let original = benchmark
+        .source_id
+        .split_once("::")
+        .and_then(|(_, deployment)| deployment.split_once("::"))
+        .and_then(|(platform, id)| {
+            let (prefix, bare) = slug?.split_once('/')?;
+            (prefix == platform && bare == id && !id.contains('/')).then_some(id)
+        });
+    [Some(benchmark.source_id.as_str()), slug, original]
+        .into_iter()
+        .flatten()
+}
+
 impl SourceLookup {
     fn new(
         benchmarks: &[ExternalBenchmark],
@@ -367,13 +385,7 @@ impl SourceLookup {
     ) -> Self {
         let mut lookup = Self::default();
         for (index, benchmark) in benchmarks.iter().enumerate() {
-            for source_key in [
-                Some(benchmark.source_id.as_str()),
-                benchmark.source_slug.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
+            for source_key in benchmark_keys(benchmark) {
                 let id = identity("source", source_key);
                 add_lookup(&mut lookup.full, id.lower.clone(), index);
                 add_lookup(&mut lookup.bare, id.bare_lower.clone(), index);
@@ -525,14 +537,8 @@ fn find_source_match(
     aliases: &SourceAliases,
     allow_hint: bool,
 ) -> Option<SourceMatch> {
-    let source_id = benchmark.source_id.to_ascii_lowercase();
-    let source_keys = [Some(source_id), benchmark.source_slug.clone()]
-        .into_iter()
-        .flatten()
-        .map(|key| key.to_ascii_lowercase())
-        .collect::<Vec<_>>();
     let mut hinted = false;
-    for source_key in source_keys {
+    for source_key in benchmark_keys(benchmark).map(str::to_ascii_lowercase) {
         match aliases.authoritative.get(&source_key) {
             Some(Some(canonical_model_id)) if *canonical_model_id == local.canonical_model_id => {
                 return Some(SourceMatch {
@@ -1066,6 +1072,23 @@ fn load_fresh_cached_source(
 
     let benchmarks = load_rows("ranking_source_models").unwrap_or_default();
 
+    // Older public indexes cached a second canonical#modelId benchmark per
+    // deployment. Reload the file so duplicate slugs cannot poison matching.
+    if source == "public-index"
+        && benchmarks.iter().any(|row| {
+            row.source_id
+                .split_once('#')
+                .is_some_and(|(canonical, id)| {
+                    !canonical.is_empty()
+                        && !canonical.contains("::")
+                        && !id.is_empty()
+                        && row.source_slug.as_deref() == Some(id)
+                })
+        })
+    {
+        return Ok(None);
+    }
+
     if benchmarks.is_empty() {
         // An empty successful response is still a valid cache entry. A
         // non-zero model count with no full snapshot rows indicates an older
@@ -1169,12 +1192,12 @@ async fn enrich_rankings_with_force(force: bool) -> EnrichResult {
 
     // No SQLite guard is alive while this vector of source futures executes.
     let providers: Vec<Box<dyn RankingSourceProvider>> =
-        vec![Box::new(ArtificialAnalysisProvider::from_env())];
+        vec![Box::new(PublicIndexProvider::from_env())];
     let mut source_results = Vec::new();
     for provider in providers {
         let name = provider.name().to_string();
-        let configured = name != "artificial-analysis"
-            || crate::services::integrations::artificial_analysis_configured();
+        // The public index is file-backed and always considered configured.
+        let configured = true;
 
         if !force {
             let cached = {
@@ -1513,6 +1536,54 @@ mod tests {
     }
 
     #[test]
+    fn public_index_deployment_matches_once_across_identity_keys() {
+        use crate::services::rankings::sources::public_index::{
+            embedded_index_json, parse_public_index,
+        };
+        let model = "nvidia/llama-3.1-nemotron-70b-instruct";
+        let rows = parse_public_index(embedded_index_json(), chrono::Utc::now()).unwrap();
+        let index = rows
+            .iter()
+            .position(|row| row.source_slug.as_deref() == Some(model))
+            .unwrap();
+        let registry = HashMap::from([(model.to_string(), Some(7_i64))]);
+        let lookup = SourceLookup::new(&rows, &registry);
+        assert_eq!(
+            lookup.find(&identity("nvidia", model), 7),
+            Some((index, 1.0))
+        );
+        assert_eq!(
+            lookup.find(&identity("other", "reviewed-alias"), 7),
+            Some((index, 0.90))
+        );
+        assert_eq!(
+            lookup.find(&identity("other", "llama-3.1-nemotron-70b-instruct"), 8),
+            Some((index, 0.92))
+        );
+    }
+
+    #[test]
+    fn bare_deployment_id_stays_exact_even_with_a_publisher_collision() {
+        use crate::services::rankings::sources::public_index::parse_public_index;
+        let rows = parse_public_index(
+            r#"{"models":[{"id":"one","deployments":[
+          {"platform":"groq","modelId":"foo"},{"platform":"router","modelId":"other/foo"}
+        ]}]}"#,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+        let lookup = SourceLookup::new(&rows, &HashMap::from([("foo".into(), None)]));
+        assert_eq!(rows.len(), 2);
+        for (key, expected) in [("foo", 0), ("groq/foo", 0), ("other/foo", 1)] {
+            assert_eq!(
+                lookup.find(&identity("local", key), 42),
+                Some((expected, 1.0))
+            );
+        }
+        assert!(lookup.find(&identity("local", "unknown/foo"), 42).is_none());
+    }
+
+    #[test]
     fn curated_provider_duplicate_resolves_through_canonical_registry() {
         let benchmark = ExternalBenchmark {
             source_id: "aa-llama".to_string(),
@@ -1619,7 +1690,7 @@ mod tests {
             persist_alias(
                 &tx,
                 7,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.98,
                 SourceMatchKind::Hint,
@@ -1628,7 +1699,7 @@ mod tests {
             persist_alias(
                 &tx,
                 8,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.92,
                 SourceMatchKind::Hint,
@@ -1642,7 +1713,7 @@ mod tests {
             persist_alias(
                 &tx,
                 9,
-                "artificial-analysis",
+                "public-index",
                 "hinted-model",
                 0.92,
                 SourceMatchKind::Deterministic,
@@ -1655,7 +1726,7 @@ mod tests {
             .query_row(
                 "SELECT canonical_model_id, confidence, verified
                  FROM model_aliases
-                 WHERE source = 'artificial-analysis' AND source_model_id = 'hinted-model'",
+                 WHERE source = 'public-index' AND source_model_id = 'hinted-model'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -1665,7 +1736,7 @@ mod tests {
         conn.execute(
             "INSERT INTO model_aliases
              (canonical_model_id, source, source_model_id, confidence, verified)
-             VALUES (7, 'artificial-analysis', 'verified-model', 1.0, 1)",
+             VALUES (7, 'public-index', 'verified-model', 1.0, 1)",
             [],
         )
         .unwrap();
@@ -1674,7 +1745,7 @@ mod tests {
             persist_alias(
                 &tx,
                 10,
-                "artificial-analysis",
+                "public-index",
                 "verified-model",
                 1.0,
                 SourceMatchKind::Deterministic,
@@ -1687,7 +1758,7 @@ mod tests {
             .query_row(
                 "SELECT canonical_model_id, confidence, verified
                  FROM model_aliases
-                 WHERE source = 'artificial-analysis' AND source_model_id = 'verified-model'",
+                 WHERE source = 'public-index' AND source_model_id = 'verified-model'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -1700,8 +1771,7 @@ mod tests {
         assert_eq!(STALE_AFTER_MS, 86_400_000);
     }
 
-    #[test]
-    fn fresh_source_cache_is_reused_but_stale_cache_is_not() {
+    fn empty_source_cache() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE ranking_source_status (
@@ -1731,10 +1801,44 @@ mod tests {
              );",
         )
         .unwrap();
+        conn
+    }
+
+    #[test]
+    fn legacy_public_index_duplicate_invalidates_even_a_fresh_cache() {
+        let conn = empty_source_cache();
+        conn.execute(
+            "INSERT INTO ranking_source_models
+             (source, source_model_id, source_model_slug, fetched_at) VALUES
+             ('public-index', 'one::router::vendor/foo', 'vendor/foo', ?1),
+             ('public-index', 'one#vendor/foo', 'vendor/foo', ?1),
+             ('other', 'one#vendor/foo', 'vendor/foo', ?1)",
+            [now_iso()],
+        )
+        .unwrap();
+        assert!(load_fresh_cached_source(&conn, "public-index")
+            .unwrap()
+            .is_none());
+        assert!(load_fresh_cached_source(&conn, "other").unwrap().is_some());
+
+        conn.execute(
+            "UPDATE ranking_source_models SET source_model_slug = 'Display Name'
+             WHERE source_model_id = 'one#vendor/foo'",
+            [],
+        )
+        .unwrap();
+        assert!(load_fresh_cached_source(&conn, "public-index")
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn fresh_source_cache_is_reused_but_stale_cache_is_not() {
+        let conn = empty_source_cache();
         let fresh = now_iso();
         conn.execute(
             "INSERT INTO ranking_source_status (source, last_success, model_count)
-             VALUES ('artificial-analysis', ?1, 2)",
+             VALUES ('public-index', ?1, 2)",
             rusqlite::params![fresh],
         )
         .unwrap();
@@ -1742,14 +1846,14 @@ mod tests {
             "INSERT INTO ranking_source_models
              (source, source_model_id, source_model_slug, intelligence_score,
               speed_tokens_per_sec, fetched_at)
-             VALUES ('artificial-analysis', 'id-1', 'model-1', 55.0, 100.0, ?1)",
+             VALUES ('public-index', 'id-1', 'model-1', 55.0, 100.0, ?1)",
             rusqlite::params![fresh],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO ranking_source_models
              (source, source_model_id, source_model_slug, fetched_at)
-             VALUES ('artificial-analysis', 'id-unmatched', 'new-model', ?1)",
+             VALUES ('public-index', 'id-unmatched', 'new-model', ?1)",
             rusqlite::params![fresh],
         )
         .unwrap();
@@ -1757,12 +1861,12 @@ mod tests {
             "INSERT INTO model_benchmarks
              (source, source_model_id, source_model_slug, intelligence_score,
               speed_tokens_per_sec, fetched_at)
-             VALUES ('artificial-analysis', 'id-1', 'model-1', 55.0, 100.0, ?1)",
+             VALUES ('public-index', 'id-1', 'model-1', 55.0, 100.0, ?1)",
             rusqlite::params![now_iso()],
         )
         .unwrap();
 
-        let cached = load_fresh_cached_source(&conn, "artificial-analysis")
+        let cached = load_fresh_cached_source(&conn, "public-index")
             .unwrap()
             .expect("fresh cache");
         assert_eq!(cached.0.len(), 2);
@@ -1770,11 +1874,11 @@ mod tests {
         let stale = (chrono::Utc::now() - chrono::Duration::days(2)).to_rfc3339();
         conn.execute(
             "UPDATE ranking_source_status SET last_success = ?1
-             WHERE source = 'artificial-analysis'",
+             WHERE source = 'public-index'",
             rusqlite::params![stale],
         )
         .unwrap();
-        assert!(load_fresh_cached_source(&conn, "artificial-analysis")
+        assert!(load_fresh_cached_source(&conn, "public-index")
             .unwrap()
             .is_none());
     }

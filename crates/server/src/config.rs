@@ -93,8 +93,10 @@ pub struct MetadataConfig {
 pub struct SourcesConfig {
     /// Public Hugging Face repository ids used for metadata lookups.
     pub huggingface_metadata_repos: Vec<String>,
-    /// Overrides the artificial-analysis endpoint (testing or mirrors).
-    pub artificial_analysis_url: Option<String>,
+    /// Path to the agent-maintained public model index JSON.
+    /// Relative paths resolve from the project root. Defaults to
+    /// `public-index/data/model-index.json`.
+    pub public_model_index: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -284,7 +286,7 @@ mod tests {
 
             [sources]
             huggingface_metadata_repos = ["org/model"]
-            artificial_analysis_url = "https://mirror.example.test/aa"
+            public_model_index = "public-index/data/model-index.json"
             "#,
         )
         .unwrap();
@@ -294,6 +296,10 @@ mod tests {
         assert_eq!(c.media.max_concurrency, 4);
         assert_eq!(c.metadata.conflict_numeric_tolerance_percent, 2);
         assert_eq!(c.sources.huggingface_metadata_repos, vec!["org/model"]);
+        assert_eq!(
+            c.sources.public_model_index.as_deref(),
+            Some("public-index/data/model-index.json")
+        );
     }
 
     #[test]

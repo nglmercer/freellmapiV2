@@ -292,19 +292,27 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
             reasons.push(format!("capability:{capability}:unsupportedOrUnknown"));
         }
     }
+    let caps = super::model_index::caps(&platform, &model);
+    let caps = if caps.is_some() && super::model_index::enabled(conn)? {
+        caps
+    } else {
+        None
+    };
+    let catalog_context = caps.and_then(|row| row["context"].as_f64());
     let effective_context = number(&metrics, "context.total", "providerDeployment")
-        .or_else(|| context.map(|n| n as f64));
+        .or_else(|| context.map(|n| catalog_context.map_or(n as f64, |cap| cap.min(n as f64))));
     if p.input_tokens > 0 || p.output_tokens > 0 {
         let required = p.input_tokens.saturating_add(p.output_tokens) as f64;
         let reject = match effective_context {
             Some(context) => context < required,
-            None => !p.allow_unknown_context,
+            None => !p.allow_unknown_context || catalog_context.is_some_and(|cap| cap < required),
         };
         if reject {
             reasons.push("insufficientOrUnknownContext".into());
         }
     }
     if number(&metrics, "context.output", "providerDeployment")
+        .or_else(|| caps.and_then(|row| row["maxOutput"].as_f64()))
         .is_some_and(|c| c < p.output_tokens as f64)
     {
         reasons.push("insufficientOutputLimit".into());
@@ -354,7 +362,7 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
     let legacy_quality:Option<(f64,Option<String>,Option<String>)>=conn.query_row("SELECT intelligence_score,quality_source,quality_updated_at FROM models WHERE id=?1 AND intelligence_score IS NOT NULL",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).ok();
     let quality = normalized(
         number(&metrics, "benchmark.manual.intelligence", "canonicalModel")
-            .or_else(|| number(&metrics, "benchmark.aa.intelligence", "canonicalModel"))
+            .or_else(|| number(&metrics, "benchmark.public.intelligence", "canonicalModel"))
             .or_else(|| {
                 legacy_quality.as_ref().and_then(|(value, source, date)| {
                     let fresh = source.as_deref() == Some("manual")
@@ -371,12 +379,12 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         50.0,
     );
     let coding = normalized(
-        number(&metrics, "benchmark.aa.coding", "canonicalModel"),
+        number(&metrics, "benchmark.public.coding", "canonicalModel"),
         50.0,
     );
     // A dedicated reasoning benchmark is required; do not relabel intelligence/agentic.
     let reasoning = normalized(
-        number(&metrics, "benchmark.aa.reasoning", "canonicalModel"),
+        number(&metrics, "benchmark.public.reasoning", "canonicalModel"),
         50.0,
     );
     let speed = normalized(sampled.and_then(|v| v.ewma_output_tps), 100.0);
@@ -427,7 +435,7 @@ pub fn evaluate(conn: &Connection, id: i64, p: &RoutingPolicy) -> rusqlite::Resu
         strategy,
         score,
         estimated_cost_usd: cost,
-        metrics: json!({"provenance":metrics,"legacyQualityEvidence":legacy_quality,"localSampleCount":performance.map(|v|v.sample_count).unwrap_or(0),"quality":quality,"speed":speed,"latency":latency,"reliability":reliability}),
+        metrics: json!({"provenance":metrics,"modelIndexCaps":caps.map(|row|json!({"id":row["id"],"context":row["context"],"maxOutput":row["maxOutput"]})),"legacyQualityEvidence":legacy_quality,"localSampleCount":performance.map(|v|v.sample_count).unwrap_or(0),"quality":quality,"speed":speed,"latency":latency,"reliability":reliability}),
     })
 }
 

@@ -1,7 +1,6 @@
 //! Background services used by the server.
 
 pub mod health;
-pub mod integrations;
 pub mod media;
 pub mod model_metadata;
 pub mod model_sync;

@@ -13,7 +13,7 @@ use server::{
 fn fixture(id: &str) -> Vec<server::services::model_metadata::types::MetadataObservation> {
     let text = match id {
         "models-dev" => include_str!("fixtures/metadata/models-dev.json"),
-        "artificial-analysis" => include_str!("fixtures/metadata/artificial-analysis.json"),
+        "public-index" => include_str!("fixtures/metadata/public-index.json"),
         "openrouter" => include_str!("fixtures/metadata/openrouter.json"),
         _ => include_str!("fixtures/metadata/litellm.json"),
     };
@@ -135,32 +135,101 @@ async fn corrupt_numeric_values_do_not_replace_known_good() {
     );
 }
 #[tokio::test]
-async fn aa_preserves_version_units_and_does_not_invent_pro_fields() {
+async fn public_index_preserves_scores_and_does_not_invent_missing_fields() {
     let _app = common::setup().await;
-    let rows = fixture("artificial-analysis");
+    let rows = fixture("public-index");
     assert!(rows
         .iter()
         .any(|r| r.metric == "performance.ttft_ms" && r.value == MetricValue::Number(650.0)));
-    assert!(rows.iter().any(|r| r.metric == "benchmark.aa.coding"));
-    assert!(!rows.iter().any(|r| r.metric == "benchmark.aa.agentic"));
+    assert!(rows.iter().any(|r| r.metric == "benchmark.public.coding"));
+    assert!(!rows.iter().any(|r| r.metric == "benchmark.public.agentic"));
     assert!(rows
         .iter()
-        .all(|r| r.source_model_id == "fixture-aa-uuid"
-            && r.benchmark_version.as_deref() == Some("4.1")));
-    assert!(!rows.iter().any(|r| r.provider.is_some()));
+        .all(|r| r.benchmark_version.as_deref() == Some("1.0.0")));
+    assert!(rows.iter().any(|r| {
+        r.source_model_id == "gemini-2.5-pro"
+            && r.metric.starts_with("benchmark.public.")
+            && r.scope == server::services::model_metadata::types::MetricScope::CanonicalModel
+    }));
+    assert!(rows.iter().any(|r| {
+        r.source_model_id == "gemini-2.5-pro::google::gemini-2.5-pro"
+            && r.provider.as_deref() == Some("google")
+            && r.scope == server::services::model_metadata::types::MetricScope::ProviderDeployment
+    }));
 }
+
+#[tokio::test]
+async fn public_index_output_limit_is_deployment_scoped_and_enforced_by_routing() {
+    let _app = common::setup().await;
+    let id = model_id().await;
+    let mut index: Value =
+        serde_json::from_str(include_str!("fixtures/metadata/public-index.json")).unwrap();
+    let deployment = &mut index["models"][0]["deployments"][0];
+    deployment["maxOutput"] = json!(8192);
+    let rows = sources::parse("public-index", &index).unwrap();
+    let mut conn = db().lock().await;
+    persistence::ingest(&mut conn, "public-index", &rows).unwrap();
+    for (output_tokens, exceeds_limit) in [(8192, false), (8193, true)] {
+        let policy = RoutingPolicy {
+            input_tokens: 100,
+            output_tokens,
+            ..Default::default()
+        };
+        let decision = routing::evaluate(&conn, id, &policy).unwrap();
+        assert_eq!(
+            decision
+                .rejection_reasons
+                .iter()
+                .any(|r| r == "insufficientOutputLimit"),
+            exceeds_limit
+        );
+    }
+}
+
+#[test]
+fn public_index_omits_unknown_output_limits() {
+    let index = json!({"models": [{"id": "example", "deployments": [
+        {"platform": "google", "modelId": "example", "contextWindow": 8192},
+        {"platform": "groq", "modelId": "example", "maxOutput": null},
+        {"platform": "github", "modelId": "example", "maxOutput": 0}
+    ]}]});
+    let rows = sources::parse("public-index", &index).unwrap();
+    assert!(!rows.iter().any(|r| r.metric == "context.output"));
+}
+
 #[tokio::test]
 async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     let app = common::setup().await;
-    let rows = fixture("artificial-analysis");
+    let rows = fixture("public-index");
     let id = model_id().await;
     {
         let mut conn = db().lock().await;
-        persistence::ingest(&mut conn, "artificial-analysis", &rows).unwrap();
+        persistence::ingest(&mut conn, "public-index", &rows).unwrap();
     }
-    let (canonical, observation) = {
+    let (canonical, observation, source_model_id) = {
         let conn = db().lock().await;
-        (conn.query_row("SELECT canonical_model_id FROM models WHERE id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),conn.query_row("SELECT MIN(id) FROM model_metadata_observations WHERE source='artificial-analysis'",[],|r|r.get::<_,i64>(0)).unwrap())
+        let observation = conn
+            .query_row(
+                "SELECT MIN(id) FROM model_metadata_observations WHERE source='public-index' AND source_model_id LIKE '%::%'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        let source_model_id = conn
+            .query_row(
+                "SELECT source_model_id FROM model_metadata_observations WHERE id=?1",
+                [observation],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap();
+        let canonical = conn
+            .query_row(
+                "SELECT canonical_model_id FROM models WHERE id=?1",
+                [id],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        (canonical, observation, source_model_id)
     };
     let response = common::post_json(
         &app.app,
@@ -171,8 +240,12 @@ async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     .await;
     assert_eq!(response.status, 200, "{}", response.text);
     let mut conn = db().lock().await;
-    persistence::ingest(&mut conn, "artificial-analysis", &rows).unwrap();
-    let alias:(i64,bool)=conn.query_row("SELECT canonical_model_id,verified FROM model_aliases WHERE source='artificial-analysis' AND source_model_id='fixture-aa-uuid'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    persistence::ingest(&mut conn, "public-index", &rows).unwrap();
+    let alias:(i64,bool)=conn.query_row(
+        "SELECT canonical_model_id,verified FROM model_aliases WHERE source='public-index' AND source_model_id=?1",
+        [&source_model_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).unwrap();
     assert_eq!(alias, (canonical, true));
     let audits: i64 = conn
         .query_row("SELECT COUNT(*) FROM metadata_match_audit", [], |r| {
@@ -186,12 +259,7 @@ async fn rejected_match_does_not_return_on_next_sync() {
     let app = common::setup().await;
     {
         let mut c = db().lock().await;
-        persistence::ingest(
-            &mut c,
-            "artificial-analysis",
-            &fixture("artificial-analysis"),
-        )
-        .unwrap();
+        persistence::ingest(&mut c, "public-index", &fixture("public-index")).unwrap();
     }
     let id: i64 = db()
         .lock()
@@ -209,12 +277,7 @@ async fn rejected_match_does_not_return_on_next_sync() {
     .await;
     assert_eq!(response.status, 200);
     let mut c = db().lock().await;
-    persistence::ingest(
-        &mut c,
-        "artificial-analysis",
-        &fixture("artificial-analysis"),
-    )
-    .unwrap();
+    persistence::ingest(&mut c, "public-index", &fixture("public-index")).unwrap();
     let status: String = c
         .query_row(
             "SELECT match_status FROM model_metadata_observations WHERE id=?1",
@@ -484,7 +547,15 @@ fn all_adapters_support_empty_partial_and_invalid_shapes() {
         ("models-dev", json!({})),
         ("litellm", json!({})),
         ("openrouter", json!({"data":[]})),
-        ("artificial-analysis", json!({"data":[]})),
+        (
+            "public-index",
+            json!({
+                "version": "1.0.0",
+                "generatedAt": "2026-04-28T00:00:00Z",
+                "generator": "agent",
+                "models": []
+            }),
+        ),
     ] {
         assert!(sources::parse(source, &data).unwrap().is_empty());
         assert!(sources::parse(source, &Value::Null).is_err());
@@ -1309,4 +1380,87 @@ async fn model_request_without_fields_creates_pending_identity_evidence() {
         )
         .unwrap();
     assert_eq!(decision, "pending");
+}
+
+#[tokio::test]
+async fn model_index_caps_are_exact_optional_and_never_grant_free_access() {
+    let _app = common::setup().await;
+    let conn = db().lock().await;
+    let add = |model: &str| {
+        conn.execute("INSERT INTO models (platform,model_id,display_name,intelligence_rank,speed_rank,context_window) VALUES ('openrouter',?1,'test',901,901,2000000)", [model]).unwrap();
+        conn.last_insert_rowid()
+    };
+    let id = add("anthropic/claude-haiku-5.5");
+    let other = add("anthropic/claude-haiku-5.5:free");
+    let zero_price = add("google/gemma-4-26b-a4b-it:free");
+    let free_only = routing::evaluate(
+        &conn,
+        zero_price,
+        &RoutingPolicy {
+            free_only: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(free_only
+        .rejection_reasons
+        .iter()
+        .any(|reason| reason == "freeOnly"));
+    assert!(free_only.estimated_cost_usd.is_none());
+    let decide = |id, input_tokens, output_tokens| {
+        routing::evaluate(
+            &conn,
+            id,
+            &RoutingPolicy {
+                input_tokens,
+                output_tokens,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let at_limit = decide(id, 872000, 128000);
+    assert_eq!(at_limit.metrics["modelIndexCaps"]["context"], 1000000);
+    assert!(at_limit.metrics["quality"].is_null());
+    assert!(at_limit.metrics["speed"].is_null());
+    assert!(at_limit.estimated_cost_usd.is_none());
+    let rejects = |id, input, output, reason: &str| {
+        decide(id, input, output)
+            .rejection_reasons
+            .iter()
+            .any(|r| r == reason)
+    };
+    assert!(!rejects(id, 872000, 128000, "insufficientOrUnknownContext"));
+    assert!(!rejects(id, 872000, 128000, "insufficientOutputLimit"));
+    assert!(rejects(id, 872001, 128000, "insufficientOrUnknownContext"));
+    assert!(rejects(id, 1, 128001, "insufficientOutputLimit"));
+    assert!(!rejects(other, 1, 128001, "insufficientOutputLimit"));
+    assert!(decide(other, 1, 128001).metrics["modelIndexCaps"].is_null());
+    conn.execute("UPDATE models SET context_window=NULL WHERE id=?1", [id])
+        .unwrap();
+    assert!(rejects(id, 1, 1, "insufficientOrUnknownContext"));
+    let explicit = |input_tokens| {
+        routing::evaluate(
+            &conn,
+            id,
+            &RoutingPolicy {
+                input_tokens,
+                allow_unknown_context: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .rejection_reasons
+        .iter()
+        .any(|r| r == "insufficientOrUnknownContext")
+    };
+    assert!(!explicit(1));
+    assert!(explicit(1000001));
+    conn.execute(
+        "UPDATE metadata_sources SET enabled=0 WHERE id='public-index'",
+        [],
+    )
+    .unwrap();
+    assert!(!rejects(id, 1, 128001, "insufficientOutputLimit"));
+    assert!(decide(id, 1, 128001).metrics["modelIndexCaps"].is_null());
 }

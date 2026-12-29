@@ -417,30 +417,30 @@ async fn fallback_fills_quality_from_the_registry() {
 
     set_deployment_metric(
         id,
-        "benchmark.aa.intelligence",
+        "benchmark.public.intelligence",
         json!(62.5),
-        "artificial-analysis",
+        "public-index",
     )
     .await;
 
     let after = entry_for(&app.app, id).await;
     assert_eq!(after["intelligenceScore"], json!(62.5));
     assert_eq!(after["quality"]["score"], json!(62.5));
-    assert_eq!(after["quality"]["source"], json!("artificial-analysis"));
+    assert_eq!(after["quality"]["source"], json!("public-index"));
     assert_eq!(after["qualityRanked"], json!(true));
     assert_eq!(after["qualityState"], json!("available"));
 }
 
-/// A reviewed manual score is preferred over the Artificial Analysis score.
+/// A reviewed manual score is preferred over the public model index score.
 #[tokio::test]
 async fn manual_quality_overrides_the_aa_score() {
     let app = common::setup().await;
     let (id, _) = unscored_entry_id(&app.app).await;
     set_deployment_metric(
         id,
-        "benchmark.aa.intelligence",
+        "benchmark.public.intelligence",
         json!(40.0),
-        "artificial-analysis",
+        "public-index",
     )
     .await;
     set_deployment_metric(
@@ -464,13 +464,7 @@ async fn fallback_fills_speed_from_the_registry() {
     assert!(before["speedTokensPerSec"].is_null());
     assert_eq!(before["speedState"], json!("awaiting_requests"));
 
-    set_deployment_metric(
-        id,
-        "performance.output_tps",
-        json!(118.4),
-        "artificial-analysis",
-    )
-    .await;
+    set_deployment_metric(id, "performance.output_tps", json!(118.4), "public-index").await;
 
     let after = entry_for(&app.app, id).await;
     assert_eq!(after["speedTokensPerSec"], json!(118.4));

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nglmercer/freellmapiV2/public-index/schema/model-index.schema.json",
+  "title": "FreeLLMAPI Public Model Index",
+  "description": "Versioned public catalog of free-tier LLM deployments, limits, capabilities, and quality/performance metadata maintained by coding/research agents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "generatedAt", "generator", "models"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Semver of the index document format."
+    },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "generator": { "type": "string", "enum": ["agent", "human", "mixed"] },
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/model" }
+    }
+  },
+  "$defs": {
+    "nonNegativeNumber": { "type": ["number", "null"], "minimum": 0 },
+    "positiveIntOrNull": { "type": ["integer", "null"], "minimum": 1 },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rpm": { "$ref": "#/$defs/positiveIntOrNull" },
+        "rpd": { "$ref": "#/$defs/positiveIntOrNull" },
+        "tpm": { "$ref": "#/$defs/positiveIntOrNull" },
+        "tpd": { "$ref": "#/$defs/positiveIntOrNull" },
+        "monthlyTokenBudget": { "type": ["string", "null"] }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat"],
+      "properties": {
+        "chat": { "type": "boolean" },
+        "tools": { "type": "boolean" },
+        "vision": { "type": "boolean" },
+        "reasoning": { "type": "boolean" },
+        "audio": { "type": "boolean" },
+        "embeddings": { "type": "boolean" },
+        "imageGen": { "type": "boolean" },
+        "jsonSchema": { "type": "boolean" }
+      }
+    },
+    "pricing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inputPerMillionUsd": { "$ref": "#/$defs/nonNegativeNumber" },
+        "outputPerMillionUsd": { "$ref": "#/$defs/nonNegativeNumber" },
+        "cacheReadPerMillionUsd": { "$ref": "#/$defs/nonNegativeNumber" },
+        "currency": { "type": "string", "const": "USD" }
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "modelId", "freeTier", "capabilities"],
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": ["google", "groq", "cerebras", "sambanova", "nvidia", "mistral", "openrouter", "github", "cohere", "cloudflare", "zhipu", "ollama", "kilo", "pollinations", "llm7"]
+        },
+        "modelId": { "type": "string", "minLength": 1 },
+        "freeTier": { "type": "boolean" },
+        "contextWindow": { "$ref": "#/$defs/positiveIntOrNull" },
+        "maxOutput": { "$ref": "#/$defs/positiveIntOrNull" },
+        "limits": { "$ref": "#/$defs/limits" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "pricing": { "$ref": "#/$defs/pricing" }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "intelligenceScore": { "$ref": "#/$defs/nonNegativeNumber" },
+        "codingScore": { "$ref": "#/$defs/nonNegativeNumber" },
+        "agenticScore": { "$ref": "#/$defs/nonNegativeNumber" }
+      }
+    },
+    "performance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outputTokensPerSec": { "$ref": "#/$defs/nonNegativeNumber" },
+        "ttftMs": { "$ref": "#/$defs/nonNegativeNumber" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url", "retrievedAt"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "retrievedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "deployments", "lastVerified"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9._/-]*$" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "family": { "type": ["string", "null"] },
+        "publisher": { "type": ["string", "null"] },
+        "deployments": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/deployment" }
+        },
+        "quality": { "$ref": "#/$defs/quality" },
+        "performance": { "$ref": "#/$defs/performance" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } },
+        "notes": { "type": "string" },
+        "lastVerified": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

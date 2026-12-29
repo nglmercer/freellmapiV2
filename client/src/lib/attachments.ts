@@ -73,20 +73,20 @@ export async function readAttachment(file: File): Promise<Attachment> {
   const ext = extensionOf(file.name)
   const name = file.name
 
-  if (IMAGE_EXT.has(ext) || file.type.startsWith('image/')) {
+  if (IMAGE_EXT.has(ext) || /^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
     if (file.size > LIMITS_MB.image * MB) {
       throw new AttachmentError('playground.attachTooLarge', { name, limit: LIMITS_MB.image })
     }
     const dataUrl = await readAsDataUrl(file)
-    const sent = dataUrl.replace(/^data:[^;]*/, `data:${imageMimeFor(ext) || file.type}`)
+    const sent = dataUrl.replace(/^data:[^;]*/, `data:${IMAGE_EXT.has(ext) ? imageMimeFor(ext) : file.type}`)
     return { kind: 'image', name, dataUrl: sent }
   }
 
-  if (ext in AUDIO_FORMAT_BY_EXT || file.type.startsWith('audio/')) {
+  if (Object.hasOwn(AUDIO_FORMAT_BY_EXT, ext) || file.type.startsWith('audio/')) {
     if (file.size > LIMITS_MB.audio * MB) {
       throw new AttachmentError('playground.attachTooLarge', { name, limit: LIMITS_MB.audio })
     }
-    const format = AUDIO_FORMAT_BY_EXT[ext] ?? (file.type.split('/')[1] || 'wav')
+    const format = Object.hasOwn(AUDIO_FORMAT_BY_EXT, ext) ? AUDIO_FORMAT_BY_EXT[ext] : file.type.split('/')[1]
     const dataUrl = await readAsDataUrl(file)
     const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
     return { kind: 'audio', name, base64, format, dataUrl }

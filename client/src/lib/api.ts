@@ -26,11 +26,12 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     credentials: 'same-origin',
   })
   if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    const message =
-      typeof body?.error === 'string'
-        ? body.error
-        : (body?.error?.message as string | undefined) ?? res.statusText
+    // Axum validation errors are plain text. Never render an HTML error page.
+    const plain = res.headers.get('content-type')?.startsWith('text/plain')
+    const body = plain ? null : await res.json().catch(() => null)
+    const detail = plain ? await res.text().catch(() => '') :
+      typeof body?.error === 'string' ? body.error : body?.error?.message ?? body?.message
+    const message = (typeof detail === 'string' && detail.trim().slice(0, 1000)) || res.statusText
     const isAccountRoute =
       path.startsWith('/api/auth/') ||
       PUBLIC_ACCOUNT_ROUTES.includes(path)

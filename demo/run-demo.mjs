@@ -232,8 +232,7 @@ try {
   logStep('enabling the anonymous Kilo provider')
   await page.getByText('Add Provider Keys').waitFor()
   await screenshot(page, '02-add-provider.png')
-  await page.locator('[data-slot="select-trigger"]').first().click()
-  await page.locator('[data-slot="select-item"]').filter({ hasText: 'Kilo Gateway' }).first().click()
+  await page.getByRole('combobox').selectOption('kilo')
   await page.getByRole('button', { name: 'Enable Provider' }).click()
   await page.getByText(/Added provider/).first().waitFor({ timeout: timeoutMs })
   summary.checks.push('anonymous provider enablement')
@@ -243,6 +242,8 @@ try {
   logStep('creating a unified API key')
   await page.getByText('Your Unified API Key').waitFor()
   await page.getByRole('button', { name: 'Create key' }).click()
+  // Keep the one-time key out of screenshots and the recorded video.
+  await page.addStyleTag({ content: '[data-slot="dialog-popup"] code { color: transparent !important; background: #555; text-shadow: none; }' })
   await page.locator('#api-key-name').fill('playwright-demo')
   await page.locator('[data-slot="dialog-popup"]').getByRole('button', { name: 'Create key' }).click()
   const secret = page.locator('[data-slot="dialog-popup"] code').first()

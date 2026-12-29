@@ -410,6 +410,7 @@ export interface RateLimitStatus {
 
 
 // Model intelligence evidence is additive; legacy model/ranking DTOs are unchanged.
+// Prefer benchmark.public.* metrics from the repository public-index; benchmark.aa.* is retired.
 export interface MetadataMetric {
   id: number
   metric: string

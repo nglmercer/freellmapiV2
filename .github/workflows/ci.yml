@@ -84,17 +84,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
+
+      - name: Check client and public index
+        run: bun run check:client && bun run validate:index
 
       - name: Build client
-        run: npm run build:client
+        run: bun run build:client
 
   playwright-demo:
     name: Playwright onboarding demo
@@ -102,11 +106,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
@@ -115,26 +120,32 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Build client
-        run: npm run build:client
+        run: bun run build:client
 
       - name: Build server
         run: cargo build -p server
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run dashboard acceptance tests
+        run: bun run test:dashboard
 
       - name: Run onboarding demo
-        run: npm run demo:run
+        run: bun run demo:run
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-onboarding-demo
-          path: demo-artifacts/latest/**
+          path: |
+            demo-artifacts/latest/screenshots/**
+            demo-artifacts/latest/videos/**
+            demo-artifacts/latest/summary.json
           if-no-files-found: warn

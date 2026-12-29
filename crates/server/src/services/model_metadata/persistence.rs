@@ -37,7 +37,7 @@ pub fn recompute(conn: &Connection) -> rusqlite::Result<()> {
         verified DESC,
         CASE WHEN datetime(fetched_at)>=datetime('now','-'||s.ttl_seconds||' seconds') THEN 1 ELSE 0 END DESC,
         CASE WHEN source='manual' THEN 100 WHEN scope='providerDeployment' AND source='openrouter' THEN 90
-             WHEN source='artificial-analysis' AND metric LIKE 'benchmark.%' THEN 90
+             WHEN source='public-index' AND metric LIKE 'benchmark.%' THEN 90
              WHEN source='models-dev' THEN 70 WHEN source='litellm' THEN 40 WHEN source LIKE 'agent:%' THEN 20 WHEN source='model-requests' THEN 10 ELSE 50 END DESC,
         fetched_at DESC,confidence DESC,source ASC,o.id ASC) AS position
       FROM model_metadata_observations o JOIN metadata_sources s ON s.id=o.source

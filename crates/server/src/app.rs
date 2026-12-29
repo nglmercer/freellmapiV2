@@ -47,7 +47,6 @@ pub fn create_app() -> axum::Router {
         .nest("/analytics", routes::analytics::router())
         .nest("/health", routes::health::router())
         .nest("/settings", routes::settings::router())
-        .nest("/integrations", routes::integrations::router())
         .nest("/media-models", routes::media::admin_router())
         .merge(routes::account::session_routes())
         .nest("/providers", routes::providers::router())

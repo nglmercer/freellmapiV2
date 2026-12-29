@@ -4,6 +4,7 @@
     "loading": "Cargando…",
     "toggleTheme": "Cambiar tema",
     "nav": {
+      "providers": "Proveedores",
       "playground": "Playground",
       "keys": "Claves",
       "fallback": "Cadena de fallback",
@@ -345,8 +346,7 @@
       "enabled": "Activados",
       "qualityScored": "Con calidad",
       "speedMeasured": "Con velocidad medida",
-      "freeCount": "{{count}} gratis",
-      "addKey": "Añade una clave de benchmarks"
+      "freeCount": "{{count}} gratis"
     },
     "metrics": {
       "quality": "Calidad",
@@ -360,7 +360,7 @@
       "capabilities": "Capacidades"
     },
     "state": {
-      "needsSource": "Añade una clave de Artificial Analysis en Configurar proveedores para cargar las puntuaciones",
+      "needsSource": "Sincroniza el índice público de modelos o enriquece los rankings para cargar puntuaciones",
       "awaitingRequests": "Se mide tras la primera petición",
       "noData": "Sin datos aún",
       "noSamples": "Sin peticiones aún"
@@ -404,7 +404,6 @@
     "showUnconfigured": "Mostrar {{count}} sin configurar",
     "hideUnconfigured": "Ocultar sin configurar",
     "short": {
-      "needsKey": "Requiere clave de benchmarks",
       "awaiting": "Tras la primera petición"
     },
     "syncResult": {
@@ -519,6 +518,7 @@
     "active": "activo",
     "disabled": "deshabilitado",
     "contextTokens": "{{count}} tokens",
+    "contextTokensLabel": "{{count}} tokens",
     "quality": "Calidad",
     "speed": "Velocidad",
     "qualityUnknown": "Calidad —",
@@ -554,7 +554,7 @@
     "loading": "Cargando…",
     "refresh": "Actualizar fuentes activas",
     "configured": "Configurada",
-    "notConfigured": "Faltan credenciales",
+    "notConfigured": "Sin configurar",
     "lastSuccess": "Última actualización correcta",
     "fetched": "Recibidos",
     "matched": "Vinculados",
@@ -626,7 +626,6 @@
     "disabled": "Desactivado",
     "range": "Mostrando {{from}}–{{to}} de {{total}}",
     "page": "Página {{page}} de {{pages}}",
-    "addBenchmarkKey": "Añadir clave de benchmarks",
     "priceShort": "Entrada / salida por 1M",
     "pagination": "Paginación",
     "selectUpTo": "Selecciona hasta {{max}} despliegues para comparar.",
@@ -685,8 +684,7 @@
     "description": "Las claves se cifran y se guardan en este servidor.",
     "steps": {
       "providers": "Proveedor",
-      "key": "Clave",
-      "benchmarks": "Benchmarks"
+      "key": "Clave"
     },
     "search": "Buscar proveedores",
     "configured": "Configurados",
@@ -709,7 +707,7 @@
     "storedNote": "Guardada cifrada en este servidor.",
     "save": "Guardar clave",
     "saving": "Guardando…",
-    "saved": "Guardada. El proveedor ya participa en el enrutamiento.",
+    "saved": "Clave del proveedor guardada.",
     "removed": "Clave eliminada.",
     "failed": "Algo salió mal. Inténtalo de nuevo.",
     "existingKeys": "Claves de este proveedor",
@@ -718,19 +716,6 @@
     "back": "Atrás",
     "next": "Siguiente",
     "done": "Listo",
-    "benchmark": {
-      "title": "Artificial Analysis",
-      "configured": "Configurado",
-      "notConfigured": "Sin configurar",
-      "description": "Puntuaciones de calidad y velocidad para la cadena y el catálogo. Opcional.",
-      "keyLabel": "Clave de API de Artificial Analysis",
-      "placeholder": "Pega la clave de API",
-      "saved": "Guardada. Actualiza las fuentes de benchmarks para cargar las puntuaciones.",
-      "removed": "Clave de benchmarks eliminada.",
-      "refresh": "Actualizar fuentes de benchmarks",
-      "refreshing": "Actualizando…",
-      "refreshed": "Actualización iniciada. Las puntuaciones aparecen cuando la fuente responde."
-    },
     "add": "Añadir una clave",
     "noMatch": "Ningún proveedor coincide.",
     "removeKey": "Eliminar clave"
@@ -741,15 +726,13 @@
     "status": {
       "synced": "Sincronizada",
       "notSynced": "Sin sincronizar",
-      "needsKey": "Requiere clave",
       "disabled": "Desactivada",
       "waiting": "Esperando reintento",
       "saveFailed": "Error al guardar",
       "duplicates": "Duplicados omitidos",
-      "failed": "Con error"
+      "failed": "Con error",
+      "notConfigured": "Sin configurar"
     },
-    "keyConfigured": "Clave configurada",
-    "keyMissing": "Sin clave",
     "lastSuccess": "Último éxito",
     "lastFailure": "Último fallo",
     "refreshEvery": "Actualizar cada",
@@ -759,7 +742,7 @@
     "save": "Guardar",
     "intervalRange": "Introduce un valor entre {{min}} y {{max}} segundos.",
     "error": {
-      "notConfigured": "Añade la clave en Configurar proveedores para consultar esta fuente.",
+      "notConfigured": "Configura huggingface_metadata_repos en la sección [sources] de config.toml.",
       "persistenceFailed": "La última sincronización no pudo guardar sus resultados porque la base de datos estaba ocupada. La siguiente lo reintenta.",
       "duplicates": "El origen listó algunos modelos dos veces. Los duplicados se omiten.",
       "backoff": "La consulta está en pausa tras fallos repetidos. Reintenta sola."
