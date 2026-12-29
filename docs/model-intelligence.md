@@ -128,3 +128,19 @@ METADATA_CATALOG_FIXTURE_PATH=/path/to/downloaded-api.json cargo test -p server 
 The dashboard tests use a temporary database and Chromium. Set `CHROMIUM_PATH` to use an installed browser. The index suite exercises exact catalog lookups, source links, dated comparisons, keyboard access and mobile layout against the real server. The onboarding demo also needs a provider discovery response or a recent discovery cache. External catalog availability and authenticated inference are separate checks.
 
 New adapters must provide authorized machine-readable evidence, stable metric and version definitions, fixtures and attribution. File-backed background writes use the blocking WAL writer and can contend with other SQLite writers during large ingestions.
+
+### Catalog downloads behind an HTTPS proxy
+
+If the public catalog opens with the operating system's trusted certificates
+but Rust reports `UnknownIssuer`, verify the proxy's certificate chain with
+your administrator. For a host that already trusts the required CA, you can
+include the system trust store when building the server. This option applies
+to the server's Reqwest clients, including provider requests. It keeps TLS
+verification enabled. The default release uses the bundled public roots.
+
+```sh
+cargo test -p server --features reqwest/rustls-tls-native-roots --test metadata live_models_dev_schema_smoke -- --ignored --nocapture
+cargo build -p server --features reqwest/rustls-tls-native-roots --bin server
+```
+
+The pinned Model Index projection remains available without a download.

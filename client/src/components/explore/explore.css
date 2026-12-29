@@ -28,3 +28,23 @@
 .explore .compare { position: sticky; bottom: .5rem; z-index: 2; max-height: 42vh; overflow: auto; }
 .explore .grip { cursor: grab; }
 .explore .drop-target { outline: 2px solid var(--accent); }
+
+.explore a[target="_blank"] {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.explore a[target="_blank"] svg { vertical-align: -.12em; }
+.explore .index-evidence {
+  gap: .8rem;
+  padding: clamp(.7rem, 2vw, 1.25rem);
+  background: color-mix(in oklab, var(--accent) 4%, var(--bg-elevated));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.explore .index-evidence :is(a, summary) { scroll-margin-top: 8rem; }
+.explore .index-evidence .facts dd { font-weight: 600; }
+.explore .index-evidence progress { margin-top: .35rem; border: 0; border-radius: 1rem; height: .4rem; }
+.explore .index-evidence progress::-webkit-progress-bar { background: var(--border); border-radius: 1rem; }
+.explore .index-evidence progress::-webkit-progress-value { background: var(--accent); border-radius: 1rem; }
+.explore .index-evidence details .facts { margin-bottom: 1rem; }

@@ -31,7 +31,10 @@ export async function run(page) {
   await page.keyboard.press('Enter')
   await expect(evidence.getByText('long agentic')).toBeVisible()
   await expect(evidence.locator('progress:visible')).toHaveCount(7)
-  if (proof) await evidence.screenshot({ path: join(proof, 'model-index.png') })
+  if (proof) {
+    await evidence.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 125))
+    await evidence.screenshot({ path: join(proof, 'model-index.png') })
+  }
   await mobile()
   await page.getByLabel('Compare openrouter · anthropic/claude-haiku-5.5').check()
   await page.getByText('Index fixture B', { exact: true }).click()
@@ -50,7 +53,8 @@ export async function run(page) {
   await expect(evidence).toContainText('180,84 tok/s')
   await mobile()
   if (proof) {
-    await page.setViewportSize({ width: 320, height: 780 })
+    await page.setViewportSize({ width: 320, height: 1600 })
+    await evidence.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 125))
     await evidence.screenshot({ path: join(proof, 'model-index-es-mobile.png') })
   }
 }

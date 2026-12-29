@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ExternalLink } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { MetadataModel } from '@freellmapi/shared'
@@ -67,7 +68,7 @@ function toggle({ id, label }: Item) {
   <div class="stack explore">
     <div>
       <h1 class="page-title">{{ t('metadata.title') }}</h1>
-      <p class="page-sub">{{ t('explore.description') }} <a :href="home" target="_blank" rel="noreferrer">Model Index ↗</a></p>
+      <p class="page-sub">{{ t('explore.description') }} <a :href="home" target="_blank" rel="noreferrer">Model Index <ExternalLink :size="13" aria-hidden="true" /></a></p>
     </div>
     <div class="tabs">
       <button v-for="name in ['explorer', 'sources', 'matches', 'simulator']" :key="name"

@@ -22,7 +22,7 @@ const scores = computed(() => scoreRows(data.value?.data ?? []))
     <p v-if="pending" role="status">{{ t('metadata.loading') }}</p>
     <p v-else-if="error" role="alert">{{ error }} <button class="btn" @click="reload">{{ t('metadata.retry') }}</button></p>
     <div v-else-if="rows.length || scores.length" class="scroll">
-      <p v-if="scores.length">{{ t('explore.taskScope') }} · <a href="https://livebench.ai/" target="_blank" rel="noreferrer">LiveBench</a> · CC BY 4.0</p>
+      <p v-if="scores.length">{{ t('explore.taskScope') }} <a href="https://livebench.ai/" target="_blank" rel="noreferrer">LiveBench</a> · CC BY 4.0</p>
       <table class="table">
         <thead><tr>
           <th scope="col">{{ t('metadata.metric') }}</th>
