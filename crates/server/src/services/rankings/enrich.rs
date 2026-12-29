@@ -360,6 +360,24 @@ fn add_lookup<K: Eq + Hash>(map: &mut HashMap<K, Option<usize>>, key: K, index: 
     }
 }
 
+// Public-index deployments use canonical::platform::modelId. A synthetic
+// platform prefix must not demote the original bare ID to a fuzzy match.
+// Derive the extra key here so cached benchmarks and reviewed aliases agree.
+fn benchmark_keys(benchmark: &ExternalBenchmark) -> impl Iterator<Item = &str> {
+    let slug = benchmark.source_slug.as_deref();
+    let original = benchmark
+        .source_id
+        .split_once("::")
+        .and_then(|(_, deployment)| deployment.split_once("::"))
+        .and_then(|(platform, id)| {
+            let (prefix, bare) = slug?.split_once('/')?;
+            (prefix == platform && bare == id && !id.contains('/')).then_some(id)
+        });
+    [Some(benchmark.source_id.as_str()), slug, original]
+        .into_iter()
+        .flatten()
+}
+
 impl SourceLookup {
     fn new(
         benchmarks: &[ExternalBenchmark],
@@ -367,13 +385,7 @@ impl SourceLookup {
     ) -> Self {
         let mut lookup = Self::default();
         for (index, benchmark) in benchmarks.iter().enumerate() {
-            for source_key in [
-                Some(benchmark.source_id.as_str()),
-                benchmark.source_slug.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
+            for source_key in benchmark_keys(benchmark) {
                 let id = identity("source", source_key);
                 add_lookup(&mut lookup.full, id.lower.clone(), index);
                 add_lookup(&mut lookup.bare, id.bare_lower.clone(), index);
@@ -525,14 +537,8 @@ fn find_source_match(
     aliases: &SourceAliases,
     allow_hint: bool,
 ) -> Option<SourceMatch> {
-    let source_id = benchmark.source_id.to_ascii_lowercase();
-    let source_keys = [Some(source_id), benchmark.source_slug.clone()]
-        .into_iter()
-        .flatten()
-        .map(|key| key.to_ascii_lowercase())
-        .collect::<Vec<_>>();
     let mut hinted = false;
-    for source_key in source_keys {
+    for source_key in benchmark_keys(benchmark).map(str::to_ascii_lowercase) {
         match aliases.authoritative.get(&source_key) {
             Some(Some(canonical_model_id)) if *canonical_model_id == local.canonical_model_id => {
                 return Some(SourceMatch {
@@ -1537,6 +1543,27 @@ mod tests {
             lookup.find(&identity("other", "llama-3.1-nemotron-70b-instruct"), 8),
             Some((index, 0.92))
         );
+    }
+
+    #[test]
+    fn bare_deployment_id_stays_exact_even_with_a_publisher_collision() {
+        use crate::services::rankings::sources::public_index::parse_public_index;
+        let rows = parse_public_index(
+            r#"{"models":[{"id":"one","deployments":[
+          {"platform":"groq","modelId":"foo"},{"platform":"router","modelId":"other/foo"}
+        ]}]}"#,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+        let lookup = SourceLookup::new(&rows, &HashMap::from([("foo".into(), None)]));
+        assert_eq!(rows.len(), 2);
+        for (key, expected) in [("foo", 0), ("groq/foo", 0), ("other/foo", 1)] {
+            assert_eq!(
+                lookup.find(&identity("local", key), 42),
+                Some((expected, 1.0))
+            );
+        }
+        assert!(lookup.find(&identity("local", "unknown/foo"), 42).is_none());
     }
 
     #[test]
