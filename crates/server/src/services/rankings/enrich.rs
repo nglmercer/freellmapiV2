@@ -1072,6 +1072,23 @@ fn load_fresh_cached_source(
 
     let benchmarks = load_rows("ranking_source_models").unwrap_or_default();
 
+    // Older public indexes cached a second canonical#modelId benchmark per
+    // deployment. Reload the file so duplicate slugs cannot poison matching.
+    if source == "public-index"
+        && benchmarks.iter().any(|row| {
+            row.source_id
+                .split_once('#')
+                .is_some_and(|(canonical, id)| {
+                    !canonical.is_empty()
+                        && !canonical.contains("::")
+                        && !id.is_empty()
+                        && row.source_slug.as_deref() == Some(id)
+                })
+        })
+    {
+        return Ok(None);
+    }
+
     if benchmarks.is_empty() {
         // An empty successful response is still a valid cache entry. A
         // non-zero model count with no full snapshot rows indicates an older
@@ -1754,8 +1771,7 @@ mod tests {
         assert_eq!(STALE_AFTER_MS, 86_400_000);
     }
 
-    #[test]
-    fn fresh_source_cache_is_reused_but_stale_cache_is_not() {
+    fn empty_source_cache() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE ranking_source_status (
@@ -1785,6 +1801,40 @@ mod tests {
              );",
         )
         .unwrap();
+        conn
+    }
+
+    #[test]
+    fn legacy_public_index_duplicate_invalidates_even_a_fresh_cache() {
+        let conn = empty_source_cache();
+        conn.execute(
+            "INSERT INTO ranking_source_models
+             (source, source_model_id, source_model_slug, fetched_at) VALUES
+             ('public-index', 'one::router::vendor/foo', 'vendor/foo', ?1),
+             ('public-index', 'one#vendor/foo', 'vendor/foo', ?1),
+             ('other', 'one#vendor/foo', 'vendor/foo', ?1)",
+            [now_iso()],
+        )
+        .unwrap();
+        assert!(load_fresh_cached_source(&conn, "public-index")
+            .unwrap()
+            .is_none());
+        assert!(load_fresh_cached_source(&conn, "other").unwrap().is_some());
+
+        conn.execute(
+            "UPDATE ranking_source_models SET source_model_slug = 'Display Name'
+             WHERE source_model_id = 'one#vendor/foo'",
+            [],
+        )
+        .unwrap();
+        assert!(load_fresh_cached_source(&conn, "public-index")
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn fresh_source_cache_is_reused_but_stale_cache_is_not() {
+        let conn = empty_source_cache();
         let fresh = now_iso();
         conn.execute(
             "INSERT INTO ranking_source_status (source, last_success, model_count)
