@@ -55,6 +55,7 @@
     "costLimitOrUnknownPrice": "Excede el presupuesto o no se conoce el precio"
   },
   "inherit": "Usar la estrategia de la cadena",
+  "inheritUnavailable": "No se pudo cargar la estrategia de la cadena. Inténtalo de nuevo.",
   "override": "La política de enrutamiento tiene su propia estrategia ({{strategy}}). Para quitarla, elige «Usar la estrategia de la cadena» en el simulador y aplica la política.",
   "cancelled": "Cancelada",
   "cached": "En caché"

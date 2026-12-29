@@ -141,6 +141,26 @@ export async function run(page) {
   await expect(label('Tools')).toBeChecked()
   await expect(combo('Strategy')).toHaveValue('weighted')
   await select('Strategy', '')
+  // Preview must use the chain's strategy without saving or clearing the override.
+  expect((await read('/api/fallback/strategy')).strategy).toBe('fastest')
+  const preview = page.waitForResponse(r => new URL(r.url()).pathname === '/api/routing/simulate')
+  await click('Simulate')
+  const response = await preview
+  expect(response.ok()).toBe(true)
+  expect((await response.json()).decisions.map(d => d.strategy)).toEqual(['fastest', 'fastest', 'fastest'])
+  expect(response.request().postDataJSON()).toEqual({ ...policy, strategy: 'fastest', inputTokens: 1000, outputTokens: 500 })
+  expect(await read('/api/routing/policy')).toMatchObject(policy)
+  // An unavailable strategy must not silently fall back to the saved override.
+  const unexpected = []
+  const recordPreview = request => {
+    if (new URL(request.url()).pathname === '/api/routing/simulate') unexpected.push(request.url())
+  }
+  page.on('request', recordPreview)
+  await page.route('**/api/fallback/strategy', route => route.fulfill({ json: {} }), { times: 1 })
+  await click('Simulate')
+  await expect(page.getByRole('alert')).toContainText('Could not load the fallback strategy')
+  page.off('request', recordPreview)
+  expect(unexpected).toEqual([])
   await text('Policy and weights').click()
   expect(await mutate('Apply routing policy', '/api/routing/policy')).toEqual({ ...policy, strategy: null })
   expect((await read('/api/routing/policy')).strategy).toBeNull()

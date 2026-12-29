@@ -55,6 +55,7 @@
     "costLimitOrUnknownPrice": "Over budget or unknown price"
   },
   "inherit": "Use fallback strategy",
+  "inheritUnavailable": "Could not load the fallback strategy. Try again.",
   "override": "The routing policy sets a separate strategy ({{strategy}}). Choose “Use fallback strategy” in the simulator and apply the policy to clear it.",
   "cancelled": "Cancelled",
   "cached": "Cached"

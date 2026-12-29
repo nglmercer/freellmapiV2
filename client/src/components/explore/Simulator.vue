@@ -85,9 +85,14 @@ async function run(event: SubmitEvent) {
       await apiFetch('/api/routing/policy', { method: 'PATCH', body: JSON.stringify(policy.value) })
       saved.value = true
     } else {
+      // PATCH null clears the override, but POST null reuses the saved policy.
+      // Resolve inheritance for this preview without changing live routing.
+      const previewStrategy = policy.value.strategy ??
+        (await apiFetch<{ strategy: string }>('/api/fallback/strategy', { cache: 'no-store' })).strategy
+      if (!previewStrategy) throw new Error(t('explore.inheritUnavailable'))
       result.value = await apiFetch<Simulation>('/api/routing/simulate', {
         method: 'POST',
-        body: JSON.stringify({ ...policy.value, inputTokens: input.value, outputTokens: output.value }),
+        body: JSON.stringify({ ...policy.value, strategy: previewStrategy, inputTokens: input.value, outputTokens: output.value }),
       })
     }
   } catch (e) {
