@@ -1,0 +1,30 @@
+.explore {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.explore :is(.row, .stack, .field, .input, .select, .panel) { min-width: 0; max-width: 100%; }
+.explore :is(h2, h3, p, dl, dd) { margin: 0; }
+.explore h2 { font-size: 1rem; }
+.explore :is(h3, summary) { font-size: .925rem; }
+.explore summary { cursor: pointer; }
+.explore details[open] > summary { margin-bottom: .9rem; }
+.explore .field { font-size: .85rem; color: var(--muted); }
+.explore :is(.input, .select) { color: var(--fg); }
+.explore .btn:disabled { opacity: .55; cursor: default; }
+.explore .split { justify-content: space-between; }
+.explore .controls { align-items: end; }
+.explore .grow { flex: 1 1 14rem; }
+.explore .compact { gap: .45rem; font-size: .875rem; }
+.explore .divider { border-top: 1px solid var(--border); padding-top: 1rem; }
+.explore .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .75rem; }
+.explore .facts dt { font-size: .8rem; color: var(--muted); margin-bottom: .2rem; }
+.explore [role=alert] { color: var(--danger); }
+.explore .scroll { overflow-x: auto; }
+.explore .scroll .table { min-width: 36rem; }
+.explore .table tr:last-child > * { border-bottom: 0; }
+.explore dialog { width: min(95vw, 58rem); color: var(--fg); }
+.explore dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.explore progress { display: block; width: 100%; accent-color: var(--accent); height: .6rem; }
+.explore .compare { position: sticky; bottom: .5rem; z-index: 2; max-height: 42vh; overflow: auto; }
+.explore .grip { cursor: grab; }
+.explore .drop-target { outline: 2px solid var(--accent); }

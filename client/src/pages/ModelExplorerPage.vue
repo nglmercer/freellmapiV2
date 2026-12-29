@@ -1,160 +1,194 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { apiFetch } from '@/lib/api'
-import { useI18n } from '@/i18n'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import type { MetadataModel } from '@freellmapi/shared'
+import { t } from '@/i18n'
+import { capabilities, capability, number, pageSize, price, useData } from '@/components/explore/common'
+import { summarize, type Item } from '@/components/explore/metrics'
+import ModelDetail from '@/components/explore/ModelDetail.vue'
+import Comparison from '@/components/explore/Comparison.vue'
+import SourceControls from '@/components/explore/SourceControls.vue'
+import MatchReview from '@/components/explore/MatchReview.vue'
+import Simulator from '@/components/explore/Simulator.vue'
+import '@/components/explore/explore.css'
 
-const { t } = useI18n()
-const tab = ref<'explorer' | 'sources' | 'matches' | 'simulator'>('explorer')
-const query = ref('')
-const groups = ref<any[]>([])
-const sources = ref<any[]>([])
-const matches = ref<any[]>([])
-const simResult = ref<any>(null)
-const error = ref('')
-const flash = ref('')
-const busy = ref(false)
+const tab = ref(useRoute().query.tab === 'simulator' ? 'simulator' : 'explorer')
+const defaults = { query: '', provider: '', capability: '', context: '', free: false, sort: 'name' }
+const filters = ref({ ...defaults })
+const sorts = ['name', 'quality', 'coding', 'speed', 'ttft', 'price', 'reliability', 'context', 'recency']
+const contexts = { 8000: '8K', 32000: '32K', 128000: '128K', 1000000: '1M' }
+const offset = ref(0)
+watch(filters, () => { offset.value = 0 }, { deep: true })
+const chips = computed(() => {
+  const f = filters.value
+  const keys = ['query', 'provider', 'capability', 'context'] as const
+  return keys.filter(key => !!f[key]).map(key => ({
+    key,
+    label: t('metadata.chips.' + key, { value: key === 'capability' ? capability(f[key]) : f[key] }),
+  }))
+})
+const activeCount = computed(() => chips.value.length + Number(filters.value.free))
+const { data, error, pending, reload } = useData<{ data: MetadataModel[]; total: number }>(() => {
+  if (tab.value !== 'explorer') return null
+  const f = filters.value
+  const params = new URLSearchParams({
+    query: f.query.trim(), provider: f.provider.trim(), capability: f.capability, sort: f.sort,
+    limit: String(pageSize), offset: String(offset.value),
+  })
+  if (f.free) params.set('free', 'true')
+  if (f.context) params.set('minContext', f.context)
+  return '/api/metadata/explorer?' + params
+}, 250)
 
-async function loadExplorer() {
-  const qs = new URLSearchParams({ limit: '50', query: query.value })
-  const res = await apiFetch<any>(`/api/metadata/explorer?${qs}`)
-  groups.value = res.data || res.groups || res || []
+const groups = computed(() => data.value?.data.map(summarize) ?? [])
+const deployments = computed(() => groups.value.flatMap(g => g.deployments))
+const stats = computed(() => ({
+  deployments: deployments.value.length,
+  providers: new Set(deployments.value.map(d => d.provider)).size,
+  withQuality: deployments.value.filter(d => d.quality != null).length,
+}))
+const free = computed(() => deployments.value.filter(d => d.freeTier).length)
+const maxSpeed = computed(() => Math.max(1, ...deployments.value.map(d => d.speed ?? 0)))
+const total = computed(() => data.value?.total ?? 0)
+const max = 4
+const selection = ref<Item[]>([])
+const comparing = ref(false)
+function selected(id: number) {
+  return selection.value.some(item => item.id === id)
 }
-async function loadSources() {
-  sources.value = await apiFetch('/api/metadata/sources')
-}
-async function loadMatches() {
-  const res = await apiFetch<any>('/api/metadata/matches?status=unmatched&limit=50')
-  matches.value = res.data || res || []
-}
-
-async function refresh() {
-  error.value = ''
-  try {
-    if (tab.value === 'explorer') await loadExplorer()
-    if (tab.value === 'sources') await loadSources()
-    if (tab.value === 'matches') await loadMatches()
-  } catch (e: any) {
-    error.value = e.message
-  }
-}
-onMounted(refresh)
-watch(tab, refresh)
-
-async function syncSources() {
-  busy.value = true
-  try {
-    await apiFetch('/api/metadata/sync', { method: 'POST', body: '{}' })
-    flash.value = 'Metadata sync requested (includes public-index)'
-    await loadSources()
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
-    busy.value = false
-  }
-}
-
-function contextValue(d: any): string | number {
-  if (d.contextWindow != null) return d.contextWindow
-  const metrics = Array.isArray(d.metrics) ? d.metrics : []
-  const hit = metrics.find((m: any) => m.metric === 'context.total')
-  const raw = hit?.value?.value ?? hit?.value
-  return raw ?? '—'
-}
-
-function matchStatus(m: any): string {
-  return m.status || m.matchStatus || m.decision || 'unmatched'
-}
-
-async function simulate() {
-  busy.value = true
-  try {
-    simResult.value = await apiFetch('/api/routing/simulate', {
-      method: 'POST',
-      body: JSON.stringify({ strategy: 'balanced' }),
-    })
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
-    busy.value = false
-  }
+function toggle({ id, label }: Item) {
+  if (selected(id)) selection.value = selection.value.filter(item => item.id !== id)
+  else if (selection.value.length < max) selection.value.push({ id, label })
 }
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack explore">
     <div>
-      <h1 class="page-title">{{ t('metadata.explorer') || 'Models' }}</h1>
-      <p class="page-sub">
-        Model intelligence from the public agent-maintained index plus open catalogs.
-        Artificial Analysis is no longer used.
-      </p>
+      <h1 class="page-title">{{ t('metadata.title') }}</h1>
+      <p class="page-sub">{{ t('explore.description') }}</p>
     </div>
     <div class="tabs">
-      <button v-for="name in ['explorer','sources','matches','simulator']" :key="name" type="button" class="tab" :class="{ active: tab === name }" @click="tab = name as any">{{ name }}</button>
+      <button v-for="name in ['explorer', 'sources', 'matches', 'simulator']" :key="name"
+        class="tab" :class="{ active: tab === name }" :aria-pressed="tab === name" @click="tab = name">
+        {{ t('metadata.' + name) }}
+      </button>
     </div>
-    <p v-if="flash" class="flash">{{ flash }}</p>
-    <p v-if="error" style="color:var(--danger)">{{ error }}</p>
-
-    <div v-if="tab === 'explorer'" class="stack">
-      <div class="row">
-        <input v-model="query" class="input" style="flex:1" placeholder="Search models" @keyup.enter="loadExplorer" />
-        <button class="btn" @click="loadExplorer">Search</button>
+    <SourceControls v-if="tab === 'sources'" />
+    <MatchReview v-else-if="tab === 'matches'" />
+    <Simulator v-else-if="tab === 'simulator'" />
+    <template v-else>
+      <div class="panel panel-pad stack">
+        <dl class="facts">
+          <div><dt>{{ t('metadata.stats.models') }}</dt><dd>{{ total }} · {{ t('metadata.stats.onPage', { count: groups.length }) }}</dd></div>
+          <div v-for="(count, key) in stats" :key="key">
+            <dt>{{ t('metadata.stats.' + key) }}</dt>
+            <dd>{{ count }} <span v-if="key === 'deployments'">· {{ t('metadata.stats.free', { count: free }) }}</span></dd>
+          </div>
+        </dl>
+        <div class="row controls divider">
+          <label class="field grow">{{ t('metadata.search') }}
+            <input v-model="filters.query" type="search" maxlength="200" class="input" />
+          </label>
+          <label class="field">{{ t('metadata.provider') }}<input v-model="filters.provider" class="input" /></label>
+          <label class="field">{{ t('metadata.capability') }}
+            <select v-model="filters.capability" class="select">
+              <option value="">{{ t('metadata.anyCapability') }}</option>
+              <option v-for="c in capabilities" :key="c" :value="c">{{ capability(c) }}</option>
+            </select>
+          </label>
+          <label class="field">{{ t('metadata.minContext') }}
+            <select v-model="filters.context" class="select">
+              <option value="">{{ t('metadata.any') }}</option>
+              <option v-for="(label, n) in contexts" :key="n" :value="String(n)">{{ label }}</option>
+            </select>
+          </label>
+          <label class="field">{{ t('metadata.sort') }}
+            <select v-model="filters.sort" class="select">
+              <option v-for="key in sorts" :key="key" :value="key">{{ t('metadata.' + key) }}</option>
+            </select>
+          </label>
+          <label><input v-model="filters.free" type="checkbox" /> {{ t('metadata.free') }}</label>
+        </div>
+        <div v-if="activeCount || filters.sort !== 'name'" class="row compact">
+          <span>{{ t('metadata.filters.active', { count: activeCount }) }}</span>
+          <button v-for="chip in chips" :key="chip.key" class="btn" :aria-label="t('metadata.filters.remove', { label: chip.label })"
+            @click="filters[chip.key] = ''">{{ chip.label }} ×</button>
+          <button v-if="filters.free" class="btn" @click="filters.free = false">{{ t('metadata.free') }} ×</button>
+          <button class="btn btn-ghost" @click="filters = { ...defaults }">{{ t('metadata.filters.clearAll') }}</button>
+        </div>
       </div>
-      <div v-for="(g, i) in groups" :key="i" class="panel panel-pad stack">
-        <strong>{{ g.name || g.canonicalName || g.id || 'Group' }}</strong>
-        <div class="muted">{{ g.deployments?.length || g.models?.length || 0 }} deployments</div>
-        <table class="table" v-if="g.deployments || g.models">
-          <thead><tr><th>Platform</th><th>Model</th><th>Context</th><th>Free</th></tr></thead>
-          <tbody>
-            <tr v-for="d in (g.deployments || g.models)" :key="d.id || d.modelId">
-              <td>{{ d.provider || d.platform }}</td>
-              <td>{{ d.modelId || d.displayName }}</td>
-              <td>{{ contextValue(d) }}</td>
-              <td>{{ d.freeTier ?? d.free ?? '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="row split compact">
+        <p role="status">
+          <span v-if="pending">{{ t('metadata.loading') }}</span>
+          <span v-else-if="groups.length">{{ t('metadata.range', { from: offset + 1, to: offset + groups.length, total }) }}</span>
+        </p>
+        <p>{{ t('metadata.selectUpTo', { max }) }}</p>
       </div>
-      <div v-if="!groups.length" class="empty">No catalog groups. Sync metadata sources first.</div>
-    </div>
-
-    <div v-else-if="tab === 'sources'" class="stack">
-      <div class="row" style="justify-content:flex-end">
-        <button class="btn btn-primary" :disabled="busy" @click="syncSources">Sync sources</button>
+      <p v-if="error" role="alert">{{ error }} <button class="btn" @click="reload">{{ t('metadata.retry') }}</button></p>
+      <p v-else-if="!groups.length && !pending" class="empty">{{ t(activeCount ? 'metadata.emptyFiltered' : 'metadata.empty') }}</p>
+      <div v-else class="stack" :aria-busy="pending">
+        <details v-for="g in groups" :key="g.key" class="panel panel-pad">
+          <summary>
+            <strong>{{ g.name }}</strong> · <code>{{ g.key }}</code> · {{ g.providers }}
+            <span class="badge">{{ g.deployments.length }} {{ t('metadata.deployments') }} · {{ t('metadata.stats.free', { count: g.free }) }}</span>
+            <span class="row compact muted" style="margin-top:.5rem">
+              <span>{{ t('metadata.quality') }} {{ number(g.quality) }}</span>
+              <span>{{ t('metadata.speed') }} {{ number(g.speed, ' tok/s') }}</span>
+              <span>{{ t('metadata.context') }} {{ number(g.context) }}</span>
+              <span>{{ t('metadata.priceShort') }} {{ price(g.input, g.output) }}</span>
+            </span>
+          </summary>
+          <div class="stack">
+            <article v-for="d in g.deployments" :key="d.id" class="stack divider">
+              <div class="row split">
+                <div class="row compact">
+                  <strong>{{ d.label }}</strong> #{{ d.id }}
+                  <span class="badge">{{ t(d.freeTier ? 'fallback.tier.free' : 'fallback.tier.paid') }}</span>
+                  <span v-if="!d.enabled" class="badge">{{ t('metadata.disabled') }}</span>
+                </div>
+                <label><input type="checkbox" :aria-label="t('metadata.compare') + ' ' + d.label"
+                  :checked="selected(d.id)" :disabled="!selected(d.id) && selection.length >= max" @change="toggle(d)" /> {{ t('metadata.compare') }}</label>
+              </div>
+              <dl class="facts compact">
+                <div><dt>{{ t('metadata.quality') }}</dt>
+                  <dd v-if="d.quality != null">{{ number(d.quality) }}<progress aria-hidden="true" :value="d.quality" max="100" /></dd>
+                  <dd v-else>{{ t('fallback.state.noData') }}</dd>
+                </div>
+                <div><dt>{{ t('metadata.speed') }}</dt>
+                  <dd v-if="d.speed != null">{{ number(d.speed, ' tok/s') }}<progress aria-hidden="true" :value="d.speed" :max="maxSpeed" /></dd>
+                  <dd v-else>{{ t('metadata.hints.speed') }}</dd>
+                </div>
+                <div><dt>{{ t('metadata.context') }}</dt><dd>{{ d.context == null ? t('metadata.hints.context') : number(d.context) }}</dd></div>
+                <div><dt>{{ t('metadata.price') }}</dt><dd>{{ d.input == null && d.output == null ? t('metadata.unknownPrice') : price(d.input, d.output) }}</dd></div>
+              </dl>
+              <div class="row compact">
+                <span v-for="c in d.supported" :key="c" class="badge">{{ capability(c) }}</span>
+                <span v-if="!d.supported.length" class="muted">{{ t('metadata.noCapabilityData') }}</span>
+              </div>
+              <ModelDetail :id="d.id" />
+            </article>
+          </div>
+        </details>
       </div>
-      <table class="table panel panel-pad">
-        <thead><tr><th>Source</th><th>Enabled</th><th>Configured</th><th>Attribution</th></tr></thead>
-        <tbody>
-          <tr v-for="s in sources" :key="s.id || s.name">
-            <td>
-              <strong>{{ s.id || s.name }}</strong>
-              <div v-if="(s.id || s.name) === 'public-index'" class="muted">Agent-maintained repository index</div>
-            </td>
-            <td>{{ s.enabled }}</td>
-            <td>{{ s.configured }}</td>
-            <td class="muted">{{ s.attribution || '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div v-else-if="tab === 'matches'" class="stack">
-      <table class="table panel panel-pad">
-        <thead><tr><th>Source</th><th>Model</th><th>Status</th></tr></thead>
-        <tbody>
-          <tr v-for="m in matches" :key="m.id">
-            <td>{{ m.source }}</td>
-            <td>{{ m.sourceModelId || m.modelId }}</td>
-            <td>{{ matchStatus(m) }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!matches.length" class="empty">No unmatched rows.</div>
-    </div>
-
-    <div v-else class="stack">
-      <button class="btn btn-primary" :disabled="busy" @click="simulate">Simulate routing</button>
-      <pre v-if="simResult" class="bubble">{{ JSON.stringify(simResult, null, 2) }}</pre>
-    </div>
+      <nav v-if="total || offset" class="row split" :aria-label="t('metadata.pagination')">
+        <button class="btn" :disabled="pending || !offset" @click="offset -= pageSize">{{ t('metadata.previous') }}</button>
+        <span>{{ t('metadata.page', { page: offset / pageSize + 1, pages: Math.ceil(total / pageSize) }) }}</span>
+        <button class="btn" :disabled="pending || offset + pageSize >= total" @click="offset += pageSize">{{ t('metadata.next') }}</button>
+      </nav>
+      <aside v-if="selection.length" class="panel panel-pad stack compact compare">
+        <div class="row compact">
+          <span role="status">{{ t('metadata.stats.comparing', { count: selection.length, max }) }}</span>
+          <button v-for="item in selection" :key="item.id" class="btn"
+            :aria-label="t('metadata.removeCompare', { label: item.label })" @click="toggle(item)">{{ item.label }} ×</button>
+        </div>
+        <div class="row compact">
+          <button class="btn btn-primary" :disabled="selection.length < 2" @click="comparing = true">{{ t('metadata.compareSelected') }}</button>
+          <button class="btn" @click="selection = []">{{ t('metadata.stats.clearComparison') }}</button>
+          <span v-if="selection.length === max">{{ t('metadata.limitReached', { max }) }}</span>
+        </div>
+      </aside>
+      <Comparison v-if="comparing" :items="selection" @close="comparing = false" />
+    </template>
   </div>
 </template>
