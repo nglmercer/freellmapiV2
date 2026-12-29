@@ -181,6 +181,27 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$base/api/account/create" \
   -d '{"username":"other","password":"not-allowed"}'
 ```
 
+## Dashboard acceptance tests
+
+Run these after installing Bun, Node 24, Rust and the project dependencies.
+
+```bash
+bun run demo:install
+bun run test:dashboard
+```
+
+Each suite starts the Rust dashboard on loopback with its own temporary SQLite
+database. Background sync is off. Playwright exercises account sessions, setup,
+provider and model administration, routing, media declarations and analytics.
+Upstream chat, media generation, credential checks and external sync use fixtures.
+No provider key is required.
+
+To rerun an individual suite after a build, use `node demo/parity.mjs play`.
+The `baseline` suite replays eight workflows shared with the React dashboard.
+Set `DASHBOARD_DIST` to a reference build to compare those actions. Set
+`DASHBOARD_EVIDENCE` to an output directory for desktop and mobile screenshots
+from the `smoke` suite. Set `CHROMIUM_PATH` to use a system Chromium executable.
+
 ## Playwright onboarding demo
 
 The Playwright demo is both a short guided onboarding recording and a

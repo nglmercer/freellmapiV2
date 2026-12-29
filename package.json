@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "cargo run -p server",
     "test": "cargo test --workspace --locked",
+    "test:dashboard": "bun run build:client && cargo build -p server --example dashboard_fixture --locked && node demo/parity.mjs",
     "build": "bun run build:server && bun run build:client",
     "build:server": "cargo build --release -p server --locked",
     "build:client": "cd client && bun run build",
