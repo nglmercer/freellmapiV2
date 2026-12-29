@@ -1,85 +1,131 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { locale, t } from '@/i18n'
+import Preferences from '@/app/Preferences.vue'
 import { apiFetch } from '@/lib/api'
-import ProviderWizard from '@/components/ProviderWizard.vue'
+import { type Provider, type ProviderKey, providerOptions, useAction } from '@/lib/manage'
+import ProviderKeyForm from '@/components/ProviderKeyForm.vue'
+import ProxyKeysPanel from '@/components/ProxyKeysPanel.vue'
 
 const router = useRouter()
-const step = ref(0)
-const showWizard = ref(false)
-const proxyKeyName = ref('')
-const issuedKey = ref('')
-const flash = ref('')
-const error = ref('')
-const busy = ref(false)
+const step = ref(1)
+const platform = ref('')
+const pending = ref(false)
+const keys = ref<ProviderKey[]>([])
+const custom = ref<Provider[]>([])
+const options = computed(() => providerOptions(custom.value))
+const count = computed(() => new Set(keys.value.map(k => k.platform)).size)
+const { busy, error, run } = useAction()
+const disabled = computed(() => busy.value || pending.value)
+const welcome = ['providerKeys', 'unifiedApiKey', 'startUsing']
+const nextSteps = ['tryPlayground', 'addMoreProviders', 'configureFallback']
 
-async function issueProxyKey() {
-  const name = proxyKeyName.value.trim() || 'default'
-  const res = await apiFetch<{ key: string }>('/api/auth/api-key/create', {
-    method: 'POST',
-    body: JSON.stringify({ name }),
-  })
-  issuedKey.value = res.key
-  flash.value = 'Proxy API key created — copy it now; it will not be shown again.'
+async function load() {
+  keys.value = await apiFetch('/api/keys')
+  custom.value = await apiFetch('/api/providers')
+}
+onMounted(() => run(load))
+
+function providerName(value: string) {
+  return options.value.find(p => p.value === value)?.label ?? value
 }
 
-async function complete() {
-  busy.value = true
-  error.value = ''
-  try {
-    if (proxyKeyName.value.trim() && !issuedKey.value) {
-      await issueProxyKey()
-    }
-    await apiFetch('/api/settings/setup-complete', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    })
-    flash.value = 'Setup complete'
-    await router.replace('/playground')
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
-    busy.value = false
-  }
+function saved() {
+  platform.value = ''
+  run(load)
+}
+
+function remove(id: number) {
+  if (!confirm(t('manage.removeKey'))) return
+  run(async () => {
+    await apiFetch('/api/keys/' + id, { method: 'DELETE' })
+    await load()
+  })
+}
+
+function complete(destination: string) {
+  run(async () => {
+    await apiFetch('/api/settings/setup-complete', { method: 'POST' })
+    await router.replace(destination)
+  })
 }
 </script>
 
 <template>
   <div class="auth-wrap">
-    <div class="panel panel-pad auth-card stack" style="width:min(560px,100%)">
-      <div class="row"><span class="brand-dot" /><strong class="brand-name">FreeLLMAPI setup</strong></div>
-      <p class="muted">Add provider keys, optionally create a proxy API key, then start routing free-tier models. Quality metadata is loaded from the public model index in-repo.</p>
-      <div class="tabs">
-        <button type="button" class="tab" :class="{ active: step === 0 }" @click="step = 0">1. Welcome</button>
-        <button type="button" class="tab" :class="{ active: step === 1 }" @click="step = 1">2. Keys</button>
-        <button type="button" class="tab" :class="{ active: step === 2 }" @click="step = 2">3. Finish</button>
+    <div class="panel panel-pad stack setup">
+      <div class="row justify-between">
+        <strong>{{ t('app.brand') }} · {{ t('app.initialSetup') }}</strong>
+        <div class="row"><Preferences /></div>
       </div>
-      <div v-if="step === 0" class="stack">
-        <p>This dashboard manages provider credentials, fallback chains, and OpenAI-compatible /v1 access.</p>
-        <button class="btn btn-primary" @click="step = 1">Continue</button>
+      <div class="row">
+        <small>{{ t('manage.steps', { step }) }}</small>
+        <progress :value="step" max="4" :aria-label="t('app.initialSetup')" />
       </div>
-      <div v-else-if="step === 1" class="stack">
-        <button class="btn" @click="showWizard = true">Open provider wizard</button>
-        <div class="field">
-          <label>Optional proxy API key name</label>
-          <input v-model="proxyKeyName" class="input" placeholder="default" />
+      <div v-if="error" role="alert">{{ error }}</div>
+      <template v-if="step === 1">
+        <h1 class="page-title">{{ t('setup.welcome.title') }}</h1>
+        <div class="muted">{{ t('setup.welcome.description') }}</div>
+        <strong>{{ t('setup.welcome.whatYoullConfigure') }}</strong>
+        <div v-for="topic in welcome" :key="topic" class="field">
+          <span>{{ t('setup.welcome.' + topic) }}</span>
+          <small class="muted">{{ t('setup.welcome.' + topic + 'Description') }}</small>
         </div>
-        <p class="muted">Leave blank to skip. Keys are created via Better Auth and shown once.</p>
-        <div v-if="issuedKey" class="flash">
-          <div class="muted">New proxy key</div>
-          <code style="word-break:break-all">{{ issuedKey }}</code>
+        <div class="flash"><strong>{{ t('setup.welcome.tipPrefix') }}</strong> {{ t('setup.welcome.tipSuffix') }}</div>
+        <button class="btn btn-primary" @click="step = 2">{{ t('setup.welcome.button') }}</button>
+      </template>
+      <template v-else-if="step === 2">
+        <h1 class="page-title">{{ t('setup.addKeys.title') }}</h1>
+        <div class="muted">{{ t('setup.addKeys.description') }}</div>
+        <label class="field">
+          {{ t('setup.addKeys.providerLabel') }}
+          <select v-model="platform" class="select" :disabled="disabled">
+            <option value="">{{ t('setup.addKeys.providerPlaceholder') }}</option>
+            <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </label>
+        <ProviderKeyForm v-if="platform" :key="platform" :platform="platform" setup @pending="pending = $event" @saved="saved" />
+        <strong v-if="keys.length">{{ t('setup.addKeys.addedProviders', { count }) }}</strong>
+        <div v-for="key in keys" :key="key.id" class="row">
+          <span>{{ providerName(key.platform) }} {{ key.label }}</span>
+          <code>{{ key.maskedKey }}</code>
+          <button class="btn btn-danger" :disabled="disabled" @click="remove(key.id)">{{ t('setup.addKeys.remove') }}</button>
         </div>
-        <button class="btn btn-primary" @click="step = 2">Next</button>
-      </div>
-      <div v-else class="stack">
-        <p class="muted">You can refine fallback order and sync the public index from Models anytime.</p>
-        <button class="btn btn-primary" :disabled="busy" @click="complete">
-          {{ busy ? 'Finishing…' : 'Enter dashboard' }}
-        </button>
-      </div>
-      <p v-if="flash" class="flash">{{ flash }}</p>
-      <p v-if="error" style="color:var(--danger)">{{ error }}</p>
+        <div class="row justify-between">
+          <button class="btn" :disabled="disabled" @click="step = 1">{{ t('setup.addKeys.back') }}</button>
+          <button class="btn btn-primary" :disabled="disabled" @click="step = 3">
+            {{ keys.length ? t('setup.addKeys.continue') : t('manage.skip') }}
+          </button>
+        </div>
+      </template>
+      <template v-else-if="step === 3">
+        <h1 class="page-title">{{ t('setup.unifiedKey.title') }}</h1>
+        <div class="muted">{{ t('setup.unifiedKey.description') }}</div>
+        <ProxyKeysPanel />
+        <div class="row justify-between">
+          <button class="btn" @click="step = 2">{{ t('setup.unifiedKey.back') }}</button>
+          <button class="btn btn-primary" @click="step = 4">{{ t('setup.unifiedKey.continue') }}</button>
+        </div>
+      </template>
+      <template v-else>
+        <h1 class="page-title">{{ t('setup.complete.title') }}</h1>
+        <div class="muted">{{ t('setup.complete.description', { count, plural: count === 1 ? '' : locale === 'es' ? 'es' : 's' }) }}</div>
+        <strong>{{ t('setup.complete.whatsNext') }}</strong>
+        <div v-for="topic in nextSteps" :key="topic" class="field">
+          <span>{{ t('setup.complete.' + topic) }}</span>
+          <small class="muted">{{ t('setup.complete.' + topic + 'Desc') }}</small>
+        </div>
+        <div class="row justify-between">
+          <button class="btn" :disabled="busy" @click="complete('/keys')">{{ t('setup.complete.goToKeys') }}</button>
+          <button class="btn btn-primary" :disabled="busy" @click="complete('/playground')">{{ t('setup.complete.openPlayground') }}</button>
+        </div>
+      </template>
     </div>
-    <ProviderWizard v-if="showWizard" @close="showWizard = false" />
   </div>
 </template>
+
+<style scoped>
+.setup { width: min(36rem, 100%); min-width: 0; overflow-wrap: anywhere; }
+progress { flex: 1; accent-color: var(--accent); }
+</style>

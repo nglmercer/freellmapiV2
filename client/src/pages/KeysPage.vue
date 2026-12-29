@@ -1,189 +1,186 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { apiFetch, generateJoinCode, getJoinCodeStatus, revokeJoinCode } from '@/lib/api'
-import { useI18n } from '@/i18n'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { locale, t } from '@/i18n'
+import { apiFetch } from '@/lib/api'
+import { type Provider, type ProviderKey, keyStatus, providerOptions, useAction } from '@/lib/manage'
+import JoinCodePanel from '@/components/JoinCodePanel.vue'
+import ManageDialog from '@/components/ManageDialog.vue'
+import ProviderKeyForm from '@/components/ProviderKeyForm.vue'
 import ProviderWizard from '@/components/ProviderWizard.vue'
+import ProxyKeysPanel from '@/components/ProxyKeysPanel.vue'
 
-interface ProxyKey {
-  id: string
-  name: string
-  prefix: string
-  revoked: boolean
-  created_at: number
+interface Health {
+  keys: Pick<ProviderKey, 'id' | 'status' | 'lastCheckedAt' | 'enabled'>[]
+  platforms: {
+    platform: string
+    hasProvider: boolean
+    healthyKeys: number
+    invalidKeys: number
+    rateLimitedKeys: number
+    enabledKeys: number
+    errorKeys: number
+    unknownKeys: number
+  }[]
 }
 
-const { t } = useI18n()
-const keys = ref<any[]>([])
-const platforms = ref<any[]>([])
-const proxyKeys = ref<ProxyKey[]>([])
-const join = ref<{ enabled: boolean; code?: string }>({ enabled: false })
-const flash = ref('')
-const showWizard = ref(false)
-const error = ref('')
-const newKeyName = ref('')
-const issuedSecret = ref('')
-const busy = ref(false)
+const keys = ref<ProviderKey[]>([])
+const providers = ref<Provider[]>([])
+const health = ref<Health>({ keys: [], platforms: [] })
+const active = ref(0)
+const wizard = ref(false)
+const replace = ref<ProviderKey>()
+const replacing = ref(false)
+const { busy, error, run } = useAction()
+const options = computed(() => providerOptions(providers.value))
+const rows = computed(() => {
+  const byId = new Map(health.value.keys.map(k => [k.id, k]))
+  return keys.value.map(k => ({ ...k, ...byId.get(k.id) }))
+})
+const groups = computed(() => Array.from(new Set(rows.value.map(k => k.platform)), platform => ({
+  platform, keys: rows.value.filter(k => k.platform === platform),
+})))
+const healthy = computed(() => rows.value.filter(k => keyStatus(k) === 'healthy').length)
+const attention = computed(() => rows.value.filter(k => !['healthy', 'unknown'].includes(keyStatus(k))).length)
+const stats = computed(() => [
+  { label: 'providers', value: groups.value.length, detail: t('keys.keyCount', { count: rows.value.length }) },
+  { label: 'healthy', value: healthy.value, detail: Math.round(healthy.value * 100 / (rows.value.length || 1)) + '%' },
+  { label: 'attention', value: attention.value, detail: t('keys.stats.attentionDetail') },
+  { label: 'apiKeys', value: active.value, detail: t('keys.stats.apiKeysDetail') },
+])
 
-const activeProxyKeys = computed(() => proxyKeys.value.filter((k) => !k.revoked))
+function providerName(value: string) {
+  return options.value.find(p => p.value === value)?.label ?? value
+}
+
+function checkedAt(raw: string) {
+  // SQLite datetime('now') has no timezone suffix, but stores UTC.
+  const stamp = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
+  return new Date(stamp).toLocaleString(locale.value)
+}
 
 async function load() {
-  error.value = ''
-  try {
-    keys.value = await apiFetch('/api/keys')
-    const health = await apiFetch<{ platforms: any[]; keys: any[] }>('/api/health')
-    platforms.value = health.platforms || []
-    const listed = await apiFetch<{ api_keys: ProxyKey[] }>('/api/auth/api-key/list').catch(() => ({
-      api_keys: [] as ProxyKey[],
-    }))
-    proxyKeys.value = listed.api_keys || []
-    join.value = await getJoinCodeStatus()
-  } catch (e: any) {
-    error.value = e.message
-  }
+  keys.value = await apiFetch('/api/keys')
+  health.value = await apiFetch('/api/health')
+  providers.value = await apiFetch('/api/providers')
 }
 
-onMounted(load)
+let interval: number
+onMounted(() => {
+  run(load)
+  interval = window.setInterval(() => {
+    if (!document.hidden && !wizard.value && !replace.value) run(load)
+  }, 30000)
+})
+onUnmounted(() => clearInterval(interval))
 
-async function makeJoin() {
-  join.value = await generateJoinCode()
-  flash.value = `Join code: ${join.value.code}`
-}
-async function clearJoin() {
-  join.value = await revokeJoinCode()
-  flash.value = 'Join code revoked'
+function refresh() {
+  wizard.value = false
+  replace.value = undefined
+  run(load)
 }
 
-async function createProxyKey() {
-  busy.value = true
-  error.value = ''
-  try {
-    const name = newKeyName.value.trim() || 'dashboard'
-    const res = await apiFetch<{ key: string }>('/api/auth/api-key/create', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    })
-    issuedSecret.value = res.key
-    newKeyName.value = ''
-    flash.value = 'Proxy API key created — copy it now; it will not be shown again.'
+function mutate(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: object) {
+  run(async () => {
+    await apiFetch(path, { method, body: JSON.stringify(body) })
     await load()
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
-    busy.value = false
-  }
-}
-
-async function revokeProxyKey(id: string) {
-  await apiFetch('/api/auth/api-key/revoke', {
-    method: 'POST',
-    body: JSON.stringify({ id }),
   })
-  flash.value = 'Proxy API key revoked'
-  await load()
 }
 
-/** Better Auth returns created_at as unix seconds. */
-function formatCreatedAt(raw: number | string | undefined) {
-  if (raw == null || raw === '') return '—'
-  const n = typeof raw === 'string' ? Number(raw) : raw
-  if (!Number.isFinite(n)) return '—'
-  const ms = n < 1e12 ? n * 1000 : n
-  return new Date(ms).toLocaleString()
+function remove(key: ProviderKey) {
+  if (confirm(t('manage.removeKey') + '\n' + (key.label || key.maskedKey))) mutate('/api/keys/' + key.id, 'DELETE')
 }
 </script>
 
 <template>
   <div class="stack">
-    <div class="row" style="justify-content: space-between">
-      <div>
-        <h1 class="page-title">{{ t('app.nav.keys') || 'Keys' }}</h1>
-        <p class="page-sub">Provider credentials, health, join codes, and proxy API keys.</p>
+    <div class="row justify-between">
+      <h1 class="page-title">{{ t('keys.title') }}</h1>
+      <div class="row">
+        <RouterLink class="btn" to="/providers">{{ t('providers.title') }}</RouterLink>
+        <button v-if="keys.length" class="btn" :disabled="busy" @click="mutate('/api/health/check-all', 'POST')">
+          {{ busy ? t('keys.checking') : t('keys.checkAll') }}
+        </button>
+        <button class="btn btn-primary" :disabled="busy" @click="wizard = true">{{ t('keys.addProvider') }}</button>
       </div>
-      <button class="btn btn-primary" @click="showWizard = true">Add providers</button>
     </div>
-    <p v-if="flash" class="flash">{{ flash }}</p>
-    <p v-if="error" style="color: var(--danger)">{{ error }}</p>
-
-    <div class="panel panel-pad stack">
-      <h2 style="margin:0;font-size:1rem">Provider keys</h2>
-      <table class="table">
-        <thead><tr><th>Platform</th><th>Label</th><th>Status</th><th>Masked</th></tr></thead>
-        <tbody>
-          <tr v-for="k in keys" :key="k.id">
-            <td>{{ k.platform }}</td>
-            <td>{{ k.label }}</td>
-            <td><span class="badge">{{ k.status }}</span></td>
-            <td><code>{{ k.maskedKey }}</code></td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!keys.length" class="empty">No provider keys yet.</div>
+    <div class="muted">{{ t('keys.description') }}</div>
+    <div class="stats">
+      <div v-for="stat in stats" :key="stat.label" class="panel panel-pad field">
+        <span>{{ t('keys.stats.' + stat.label) }}</span>
+        <strong class="page-title">{{ stat.value }}</strong>
+        <small class="muted">{{ stat.detail }}</small>
+      </div>
     </div>
-
-    <div class="panel panel-pad stack">
-      <h2 style="margin:0;font-size:1rem">Health by platform</h2>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>Platform</th>
-            <th>Provider</th>
-            <th>Healthy</th>
-            <th>Invalid</th>
-            <th>Rate limited</th>
-            <th>Enabled</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="h in platforms" :key="h.platform">
-            <td>{{ h.platform }}</td>
-            <td>{{ h.hasProvider ? 'yes' : 'no' }}</td>
-            <td>{{ h.healthyKeys }}</td>
-            <td>{{ h.invalidKeys }}</td>
-            <td>{{ h.rateLimitedKeys }}</td>
-            <td>{{ h.enabledKeys }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!platforms.length" class="empty">No health rows yet.</div>
+    <div>
+      <h2>{{ t('keys.configuredProviders') }}</h2>
+      <div class="muted">{{ t('keys.providerKeysDescription') }}</div>
     </div>
-
-    <div class="panel panel-pad stack">
-      <div class="row" style="justify-content: space-between">
-        <h2 style="margin:0;font-size:1rem">Proxy API keys</h2>
-        <div class="row">
-          <input v-model="newKeyName" class="input" placeholder="name" style="width:10rem" />
-          <button class="btn btn-primary" :disabled="busy" @click="createProxyKey">Create</button>
+    <div v-if="error" role="alert">{{ error }} <button class="btn" @click="run(load)">{{ t('manage.retry') }}</button></div>
+    <div v-else-if="!rows.length" class="panel empty">{{ busy ? t('keys.loading') : t('keys.emptyState') }}</div>
+    <section v-for="group in groups" :key="group.platform" class="panel panel-pad stack">
+      <div class="row">
+        <strong>{{ providerName(group.platform) }}</strong>
+        <span class="badge">{{ t('keys.keyCount', { count: group.keys.length }) }}</span>
+      </div>
+      <div v-for="key in group.keys" :key="key.id" class="row">
+        <div class="field" style="flex:1 1 12rem">
+          <div class="row">
+            <code>{{ keyStatus(key) === 'undecryptable' ? t('keys.undecryptable') : key.maskedKey }}</code>
+            <span>{{ key.label }}</span>
+          </div>
+          <small class="muted">
+            {{ key.lastCheckedAt ? t('keys.lastChecked') + ' ' + checkedAt(key.lastCheckedAt) : t('keys.neverChecked') }}
+          </small>
         </div>
+        <span class="badge">{{ t('keys.status.' + keyStatus(key)) }}</span>
+        <label>
+          <input type="checkbox" :disabled="busy" :checked="key.enabled" @click.prevent="mutate('/api/keys/' + key.id, 'PATCH', { enabled: !key.enabled })" />
+          {{ t('providers.form.enabled') }}
+        </label>
+        <button v-if="keyStatus(key) === 'undecryptable'" class="btn" :disabled="busy" @click="replace = key">{{ t('keys.replace') }}</button>
+        <button class="btn" :disabled="busy" @click="mutate('/api/health/check/' + key.id, 'POST')">{{ t('keys.check') }}</button>
+        <button class="btn btn-danger" :disabled="busy" @click="remove(key)">{{ t('keys.remove') }}</button>
       </div>
-      <div v-if="issuedSecret" class="flash">
-        <div class="muted">New secret</div>
-        <code style="word-break:break-all">{{ issuedSecret }}</code>
+    </section>
+    <details v-if="health.platforms.length" class="panel panel-pad">
+      <summary>{{ t('manage.health') }}</summary>
+      <div style="overflow-x:auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ t('keys.addKey.platformLabel') }}</th><th>{{ t('manage.registered') }}</th>
+              <th>{{ t('keys.status.healthy') }}</th><th>{{ t('keys.status.invalid') }}</th>
+              <th>{{ t('keys.status.rate_limited') }}</th><th>{{ t('keys.status.error') }}</th>
+              <th>{{ t('keys.status.unknown') }}</th><th>{{ t('providers.form.enabled') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in health.platforms" :key="item.platform">
+              <td>{{ providerName(item.platform) }}</td><td>{{ item.hasProvider ? t('manage.yes') : t('manage.no') }}</td>
+              <td>{{ item.healthyKeys }}</td><td>{{ item.invalidKeys }}</td><td>{{ item.rateLimitedKeys }}</td>
+              <td>{{ item.errorKeys }}</td><td>{{ item.unknownKeys }}</td><td>{{ item.enabledKeys }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <table class="table">
-        <thead><tr><th>Name</th><th>Prefix</th><th>Created</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="k in activeProxyKeys" :key="k.id">
-            <td>{{ k.name }}</td>
-            <td><code>{{ k.prefix }}</code></td>
-            <td>{{ formatCreatedAt(k.created_at) }}</td>
-            <td><button class="btn btn-danger" @click="revokeProxyKey(k.id)">Revoke</button></td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!activeProxyKeys.length" class="empty">No active proxy API keys.</div>
+    </details>
+    <div>
+      <h2>{{ t('keys.apiKeys.title') }}</h2>
+      <div class="muted">{{ t('keys.apiKeys.description') }}</div>
     </div>
-
-    <div class="panel panel-pad stack">
-      <div class="row" style="justify-content: space-between">
-        <h2 style="margin:0;font-size:1rem">Join code</h2>
-        <div class="row">
-          <button class="btn" @click="makeJoin">Generate</button>
-          <button class="btn btn-danger" @click="clearJoin">Revoke</button>
-        </div>
-      </div>
-      <p class="muted">Enabled: {{ join.enabled ? 'yes' : 'no' }}</p>
-    </div>
-
-    <ProviderWizard v-if="showWizard" @close="showWizard = false; load()" />
+    <ProxyKeysPanel @count="active = $event" />
+    <JoinCodePanel />
+    <ManageDialog v-if="replace" :title="t('keys.replaceTitle')" :busy="replacing" @close="replace = undefined">
+      <div>{{ t('keys.replaceDescription') }}</div>
+      <strong>{{ providerName(replace.platform) }} {{ replace.label }}</strong>
+      <ProviderKeyForm :platform="replace.platform" :replace-id="replace.id" @saved="refresh" @pending="replacing = $event" />
+      <button class="btn" :disabled="replacing" @click="replace = undefined">{{ t('keys.cancel') }}</button>
+    </ManageDialog>
+    <ProviderWizard v-if="wizard" @close="refresh" />
   </div>
 </template>
+
+<style scoped>
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .75rem; }
+h2 { margin: .5rem 0; font-size: 1.1rem; }
+</style>

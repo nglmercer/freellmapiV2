@@ -1,70 +1,116 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { t } from '@/i18n'
 import { apiFetch } from '@/lib/api'
-import { PLATFORMS } from '@/lib/platforms'
+import { type Provider, type ProviderKey, isAnonymous, keyStatus, providerOptions, useAction } from '@/lib/manage'
+import ManageDialog from './ManageDialog.vue'
+import ProviderKeyForm from './ProviderKeyForm.vue'
 
+const props = defineProps<{ platform?: string }>()
 const emit = defineEmits<{ close: [] }>()
-const step = ref<'providers' | 'key'>('providers')
-const platforms = PLATFORMS
-const selected = ref(PLATFORMS[0]?.value || 'groq')
-const key = ref('')
-const label = ref('')
-const error = ref('')
-const busy = ref(false)
+const selected = ref(props.platform ?? '')
+const search = ref('')
+const providers = ref<Provider[]>([])
+const keys = ref<ProviderKey[]>([])
+const pending = ref(false)
+const notice = ref('')
+const { busy, error, run } = useAction()
+const disabled = computed(() => busy.value || pending.value)
+const options = computed(() => providerOptions(providers.value))
+const current = computed(() => options.value.find(p => p.value === selected.value))
+const stored = computed(() => keys.value.filter(key => key.platform === selected.value))
+const groups = computed(() => {
+  const query = search.value.toLowerCase().trim()
+  const matches = options.value
+    .filter(p => (p.label + ' ' + p.value).toLowerCase().includes(query))
+    .map(p => ({ ...p, count: keys.value.filter(k => k.platform === p.value).length }))
+  return [
+    { title: t('wizard.configured'), items: matches.filter(p => p.count) },
+    { title: t('wizard.available'), items: matches.filter(p => !p.count) },
+  ].filter(group => group.items.length)
+})
 
-async function saveKey() {
-  busy.value = true
-  error.value = ''
-  try {
-    await apiFetch('/api/keys', {
-      method: 'POST',
-      body: JSON.stringify({ platform: selected.value, key: key.value, label: label.value || selected.value }),
-    })
-    emit('close')
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
-    busy.value = false
-  }
+async function load() {
+  keys.value = await apiFetch('/api/keys')
+  providers.value = await apiFetch('/api/providers')
+}
+
+onMounted(() => run(load))
+
+function choose(platform: string) {
+  selected.value = platform
+  notice.value = error.value = ''
+}
+
+function saved() {
+  notice.value = t('wizard.saved')
+  run(load)
+}
+
+function remove(id: number) {
+  if (!confirm(t('manage.removeKey'))) return
+  run(async () => {
+    await apiFetch('/api/keys/' + id, { method: 'DELETE' })
+    notice.value = t('wizard.removed')
+    await load()
+  })
+}
+
+function sync() {
+  run(async () => {
+    await apiFetch('/api/metadata/sync', { method: 'POST' })
+    notice.value = t('manage.refresh')
+  })
 }
 </script>
 
 <template>
-  <div class="auth-wrap" style="position:fixed;inset:0;background:rgb(0 0 0 / 35%);z-index:50" @click.self="emit('close')">
-    <div class="panel panel-pad auth-card stack">
-      <div class="row" style="justify-content: space-between">
-        <strong>Provider wizard</strong>
-        <button class="btn btn-ghost" @click="emit('close')">Close</button>
-      </div>
-      <p class="muted">Add provider keys. Quality scores come from the public model index — no third-party benchmark key required.</p>
-      <div class="tabs">
-        <button type="button" class="tab" :class="{ active: step === 'providers' }" @click="step = 'providers'">Providers</button>
-        <button type="button" class="tab" :class="{ active: step === 'key' }" @click="step = 'key'">Key</button>
-      </div>
-      <div v-if="step === 'providers'" class="stack">
-        <div class="field">
-          <label>Platform</label>
-          <select v-model="selected" class="select">
-            <option v-for="p in platforms" :key="p.value" :value="p.value">{{ p.label }}</option>
-          </select>
-        </div>
-        <button class="btn btn-primary" @click="step = 'key'">Next</button>
-      </div>
-      <div v-else class="stack">
-        <div class="field">
-          <label>Label</label>
-          <input v-model="label" class="input" />
-        </div>
-        <div class="field">
-          <label>API key</label>
-          <input v-model="key" class="input" type="password" />
-        </div>
-        <p v-if="error" style="color:var(--danger)">{{ error }}</p>
-        <div class="row">
-          <button class="btn" @click="step = 'providers'">Back</button>
-          <button class="btn btn-primary" :disabled="busy || !key" @click="saveKey">Save</button>
-        </div>
-      </div>
+  <ManageDialog :title="t('wizard.title')" :busy="disabled" @close="emit('close')">
+    <div class="muted">{{ t('wizard.description') }}</div>
+    <div v-if="error" role="alert">
+      {{ error }} <button class="btn" @click="run(load)">{{ t('manage.retry') }}</button>
     </div>
-  </div>
+    <div v-else-if="notice" role="status" class="flash">{{ notice }}</div>
+    <template v-if="current">
+      <div class="row">
+        <strong>{{ current.label }}</strong>
+        <span v-if="stored.length" class="badge">{{ t('wizard.configuredBadge') }}</span>
+      </div>
+      <ProviderKeyForm :platform="current.value" @saved="saved" @pending="pending = $event" />
+      <strong>{{ t('wizard.existingKeys') }}</strong>
+      <div v-if="!stored.length && !busy" class="muted">{{ t('wizard.noKeysYet') }}</div>
+      <div v-for="key in stored" :key="key.id" class="row">
+        <code>{{ key.maskedKey }}</code>
+        <span>{{ key.label }}</span>
+        <span class="badge">{{ t('keys.status.' + keyStatus(key)) }}</span>
+        <button class="btn btn-danger" :disabled="disabled" @click="remove(key.id)">{{ t('wizard.removeKey') }}</button>
+      </div>
+    </template>
+    <template v-else>
+      <input v-model="search" class="input" type="search" :placeholder="t('wizard.search')" :aria-label="t('wizard.search')" autofocus />
+      <div v-if="!groups.length" class="muted">{{ t('wizard.noMatch') }}</div>
+      <section v-for="group in groups" :key="group.title" class="stack">
+        <strong>{{ group.title }} ({{ group.items.length }})</strong>
+        <div class="choices">
+          <button v-for="p in group.items" :key="p.value" class="btn row justify-between" :disabled="disabled" @click="choose(p.value)">
+            {{ p.label }}
+            <small v-if="p.count">{{ t('wizard.keyCount', { count: p.count }) }}</small>
+            <small v-else-if="isAnonymous(p.value)">{{ t('wizard.anonymousShort') }}</small>
+          </button>
+        </div>
+      </section>
+      <div class="row">
+        <small class="muted">{{ t('manage.index') }}</small>
+        <button class="btn" :disabled="disabled" @click="sync">{{ t('metadata.refresh') }}</button>
+      </div>
+    </template>
+    <div class="row justify-between">
+      <button v-if="current" class="btn" :disabled="disabled" @click="choose('')">{{ t('wizard.back') }}</button>
+      <button class="btn" :disabled="disabled" @click="emit('close')">{{ t('wizard.done') }}</button>
+    </div>
+  </ManageDialog>
 </template>
+
+<style scoped>
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0.5rem; }
+</style>
