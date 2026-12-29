@@ -37,7 +37,7 @@ For Hugging Face set `sources.huggingface_metadata_repos = ["owner/model", "othe
 
 The public model index path defaults to `public-index/data/model-index.json` under the project root and can be overridden with `sources.public_model_index`. It requires no API key. Remote catalog URLs remain fixed HTTPS endpoints; redirects are rejected; payloads, pagination, observations, connection times and request times are bounded. Errors expose status categories, never upstream bodies or credential-bearing URLs.
 
-Do not fabricate context, quantization, or provider performance. The optional `best-reasoning` strategy stays unscored without a dedicated comparable reasoning metric and falls back deterministically. LiveBench is deliberately not registered: an authorized versioned machine-readable adapter can implement `ModelMetadataSource`; website scraping and blending unrelated raw scores are not implemented.
+Do not fabricate context, quantization, or provider performance. The optional `best-reasoning` strategy stays unscored without a dedicated comparable reasoning metric and falls back deterministically. The [pinned Model Index projection](../public-index/NOTICE.md) supplies dated LiveBench runs and short external speed probes through the optional `modelIndex` field on model detail and comparison responses. Only exact provider and model IDs receive catalog evidence. The projection uses the public index switch and default path. It runs independently of network refresh. External scores stay separate from canonical quality and route telemetry.
 
 Agents updating the public index must follow [AGENT_INDEXING.md](AGENT_INDEXING.md).
 
@@ -55,7 +55,7 @@ Keep attribution visible. Models.dev and LiteLLM data retain their MIT attributi
 
 `ModelMetadataSource` provides typed observations through a configurable registry. Fetching/parsing occurs before acquiring a SQLite guard. At most two sources refresh concurrently. Each has an overlap guard, TTL, ETag/Last-Modified where supplied, Retry-After support and capped exponential backoff with jitter. Manual refresh bypasses TTL, not active backoff or source disablement. Missing credentials do not accumulate exponential backoff. Paginated responses do not reuse a first-page validator as an aggregate cache validator.
 
-Failures retain last-good observations. Missing optional fields do not clear prior evidence; explicit false updates do. The effective-value resolver orders verified evidence, freshness, field/source authority, collection time, confidence, and stable identity. Provider catalog prices remain deployment-scoped; AA prices remain canonical. LiteLLM is a secondary fallback. Reviewed legacy manual benchmark overrides retain authority and their own provenance.
+Failures retain last-good observations. Missing optional fields do not clear prior evidence; explicit false updates do. The effective-value resolver orders verified evidence, freshness, field/source authority, collection time, confidence, and stable identity. Provider catalog prices remain deployment-scoped. LiteLLM is a secondary fallback. Reviewed legacy manual benchmark overrides retain authority and their own provenance.
 
 File-backed installations write catalog transactions through a separate WAL connection on Tokio's blocking pool, without holding the global SQLite mutex. In-memory tests use the existing connection. Atomic source ingestion retains all validated candidates and updates effective selection in the same transaction. Discovery rematches cached evidence without advancing its collection time or requiring a refetch.
 
@@ -110,11 +110,12 @@ Run offline checks:
 cargo fmt --all -- --check
 GETMODELS_NETWORK_TESTS=0 cargo test --workspace --locked -- --skip check_all_with_keys_returns_success
 cargo clippy --workspace --all-targets --locked -- -D warnings
-npm run build:client
-npm run lint --workspace client
+bun run validate:index
+bun run check:client
+bun run test:dashboard
 ```
 
-Fixture and integration coverage includes all catalog shapes, optional/false fields, pricing conversions, AA version/latency, HF scope, exact variants, aliases and rejected decisions, repeat ingestion, changed history, authority, FTS mutation and fallback, backup/reopen, authentication and bounds, cost/context/capability constraints, stale evidence and missing decode timings. Local HTTP tests cover unauthorized, 429/Retry-After, 304/ETag, malformed JSON, timeout and redirects.
+Fixture and integration coverage includes all catalog shapes, optional/false fields, pricing conversions, deployment limits and deduplication, Hub scope, exact variants, aliases and rejected decisions, repeat ingestion, changed history, authority, FTS mutation and fallback, backup/reopen, authentication and bounds, cost/context/capability constraints, stale evidence and missing decode timings. Local HTTP tests cover unauthorized, 429/Retry-After, 304/ETag, malformed JSON, timeout and redirects.
 
 Explicit opt-in smoke checks (catalog reads only):
 
@@ -124,8 +125,6 @@ METADATA_CATALOG_FIXTURE_PATH=/path/to/downloaded-api.json cargo test -p server 
 METADATA_CATALOG_FIXTURE_PATH=/path/to/downloaded-api.json cargo test -p server --test metadata downloaded_catalog_ingestion_smoke -- --ignored --nocapture
 ```
 
-The downloaded current Models.dev catalog was checked: 159,938 validated observations from 232 providers. The isolated initial ingestion took about 7.6 seconds in a debug build. File-backed background writes therefore use the blocking WAL writer; large writes can still contend with other SQLite writers. The direct live reqwest smoke failed with a transport error in this execution environment; it is not reported as a passed live refresh. No AA credential was available, so AA Free parsing is verified with fixtures and official documentation, not an authenticated live response.
+The dashboard tests use a temporary database and Chromium. Set `CHROMIUM_PATH` to use an installed browser. The index suite exercises exact catalog lookups, source links, dated comparisons, keyboard access and mobile layout against the real server. The onboarding demo also needs a provider discovery response or a recent discovery cache. External catalog availability and authenticated inference are separate checks.
 
-Strict Clippy on Rust 1.99.1 currently reports two pre-existing `result_large_err` warnings in authentication middleware. New-code Clippy was also run with only that existing lint allowed. An unfiltered workspace run was stopped by automatic approval review because the existing `check_all_with_keys_returns_success` test calls the live Google API. The offline suite explicitly excludes that one test; it is not claimed as passed. The final offline workspace run passed 337 tests, with four existing/opt-in tests ignored. Full frontend ESLint reports six pre-existing Fast Refresh export errors in shared UI components; changed frontend files pass targeted ESLint. Client typecheck/production build pass. Browser validation was attempted but Chromium downloads returned truncated archives, so mobile visual/accessibility behavior has not been browser-verified. CI billing failures are not used as code-quality evidence.
-
-The optional LiveBench adapter remains unregistered. Dedicated reasoning measurements, provider-specific AA Pro/Commercial performance, gated Hub metadata, synthetic probes, automatic fuzzy merges, and exhaustive benchmark-suite normalization are not claimed. New adapters must provide authorized machine-readable evidence, stable metric/version definitions, fixtures and attribution before being registered.
+New adapters must provide authorized machine-readable evidence, stable metric and version definitions, fixtures and attribution. File-backed background writes use the blocking WAL writer and can contend with other SQLite writers during large ingestions.

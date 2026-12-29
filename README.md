@@ -427,8 +427,15 @@ GETMODELS_NETWORK_TESTS=1 cargo test -p getmodelsapi --test getmodels -- --nocap
 ## Model intelligence
 
 The Models dashboard covers explorer, sources, match review, and routing simulation.
-Quality/speed enrichment uses the **public model index** in `public-index/` (agent-maintained;
-see [AGENT_INDEXING.md](docs/AGENT_INDEXING.md)). Open catalogs (Models.dev, OpenRouter,
-LiteLLM, optional Hugging Face) remain opt-in metadata sources. See
-[model intelligence](docs/model-intelligence.md) for the evidence contract.
+
+**Models → Metrics and local performance** shows the bundled
+[RemakeLive Model Index](https://remakelive.github.io/model-index/) for exact
+provider and model IDs. View catalog limits and prices, expand dated LiveBench
+tasks, compare runs or follow **Contribute evidence** to draft a public correction.
+Short external probes remain separate from local speed. Unknowns stay blank.
+See [coverage, attribution and update instructions](public-index/NOTICE.md).
+
+The local [ranking index](docs/AGENT_INDEXING.md) remains editable. Models.dev,
+OpenRouter and LiteLLM are enabled by default for metadata refresh. Hugging Face
+is optional. See [model intelligence](docs/model-intelligence.md) for the evidence contract.
 

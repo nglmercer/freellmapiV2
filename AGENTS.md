@@ -14,6 +14,8 @@ playbook in [`docs/AGENT_INDEXING.md`](docs/AGENT_INDEXING.md) when updating the
 index. Do **not** reintroduce Artificial Analysis / Index Intelligence API keys
 or scrapers.
 
+The bundled RemakeLive projection in `public-index/data/remakelive.json` is generated. Follow [the snapshot update procedure](public-index/NOTICE.md) for upstream changes. Preserve exact route IDs, dated task scores and source attribution.
+
 ## Frontend toolchain
 
 The dashboard is Vue 3 + Vize + WindRust + Bun under `client/`. Prefer literal

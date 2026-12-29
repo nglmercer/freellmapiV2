@@ -90,7 +90,7 @@ pub fn safe_url(id: &str, url: &str) -> bool {
 impl ModelMetadataSource for CatalogSource {
     fn definition(&self) -> SourceDefinition {
         let (url, attribution, license, domains, ttl, enabled): (&str, &str, &str, &[&str], i64, bool) = match self.0 {
-            "public-index" => ("file:public-index/data/model-index.json", "FreeLLMAPI public model index", "MIT (repository); model-specific licenses apply", &["benchmarks", "performance", "pricing", "capabilities", "limits"], 86400, true),
+            "public-index" => ("file:public-index/data/model-index.json", "FreeLLMAPI + RemakeLive Model Index (bundled)", "MIT, CC BY 4.0 and CC0, see public-index/NOTICE.md", &["benchmarks", "performance", "pricing", "capabilities", "limits"], 86400, true),
             "models-dev" => ("https://models.dev/api.json", "Models.dev / Anomaly", "MIT", &["catalog", "capabilities", "context", "pricing"], 86400, true),
             "openrouter" => ("https://openrouter.ai/api/v1/models", "OpenRouter", "OpenRouter API terms", &["deployments", "capabilities", "context", "pricing"], 21600, true),
             "huggingface" => ("https://huggingface.co/api/models/", "Hugging Face Hub", "Hub API terms; model-specific license", &["identity", "license", "parameters"], 86400, false),
@@ -124,9 +124,14 @@ impl ModelMetadataSource for CatalogSource {
         }
         if self.0 == "public-index" {
             let path = crate::services::rankings::sources::public_index::index_path();
-            let body = tokio::fs::read_to_string(&path)
-                .await
-                .map_err(|_| MetadataError::new("fetchFailed"))?;
+            let body = match tokio::fs::read_to_string(&path).await {
+                Ok(body) => body,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound && using_bundled_index() => {
+                    crate::services::rankings::sources::public_index::embedded_index_json()
+                        .to_owned()
+                }
+                Err(_) => return Err(MetadataError::new("fetchFailed")),
+            };
             let value: Value =
                 serde_json::from_str(&body).map_err(|_| MetadataError::new("malformed"))?;
             let observations = parse(self.0, &value)?;
@@ -157,6 +162,11 @@ impl ModelMetadataSource for CatalogSource {
         fetch_from(self, cache, def, client()).await
     }
 }
+pub(crate) fn using_bundled_index() -> bool {
+    crate::services::rankings::sources::public_index::index_path()
+        == crate::env::project_root().join("public-index/data/model-index.json")
+}
+
 // Private transport entry for deterministic local HTTP tests; production always validates safe_url.
 async fn fetch_from(
     source: &CatalogSource,

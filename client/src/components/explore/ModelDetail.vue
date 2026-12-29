@@ -5,8 +5,11 @@ import { t } from '@/i18n'
 import { capabilities, capability, number, timestamp, useData } from './common'
 import { metricText, type Observation } from './metrics'
 import Evidence from './Evidence.vue'
+import IndexEvidence from './IndexEvidence.vue'
+import type { ModelIndex } from './model-index'
 
 interface Detail {
+  modelIndex?: ModelIndex | null
   metrics: MetadataMetric[]
   candidates: Observation[]
   windows: { minutes: number; sampleCount: number; p50LatencyMs: number | null; p95LatencyMs: number | null }[]
@@ -59,6 +62,7 @@ const line = computed(() => {
         <summary>{{ t('metadata.candidates') }}</summary>
         <Evidence :metrics="data.candidates" />
       </details>
+      <IndexEvidence v-if="data.modelIndex" :index="data.modelIndex" />
       <h3 class="divider">{{ t('metadata.localPerformance') }}</h3>
       <dl class="facts">
         <div v-for="w in data.windows" :key="w.minutes">

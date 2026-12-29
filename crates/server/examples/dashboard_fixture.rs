@@ -26,6 +26,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
          ('google','local-beta','success',135,80,155,NULL,strftime('%FT%TZ','now','-2 days')),
          ('google','local-gamma','success',10,12,75,NULL,strftime('%FT%TZ','now','-9 days'));",
     )?;
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("index")) {
+        server::db::connection::db().lock().await.execute_batch(
+            "INSERT INTO models(platform,model_id,display_name,intelligence_rank,speed_rank) VALUES
+            ('openrouter','anthropic/claude-haiku-5.5','Index fixture A',991,991),
+            ('openrouter','anthropic/claude-opus-5.5','Index fixture B',992,992);",
+        )?;
+    }
     println!("{}", server.url());
     server.wait().await?;
     Ok(())

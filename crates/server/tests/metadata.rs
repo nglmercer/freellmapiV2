@@ -1381,3 +1381,86 @@ async fn model_request_without_fields_creates_pending_identity_evidence() {
         .unwrap();
     assert_eq!(decision, "pending");
 }
+
+#[tokio::test]
+async fn model_index_caps_are_exact_optional_and_never_grant_free_access() {
+    let _app = common::setup().await;
+    let conn = db().lock().await;
+    let add = |model: &str| {
+        conn.execute("INSERT INTO models (platform,model_id,display_name,intelligence_rank,speed_rank,context_window) VALUES ('openrouter',?1,'test',901,901,2000000)", [model]).unwrap();
+        conn.last_insert_rowid()
+    };
+    let id = add("anthropic/claude-haiku-5.5");
+    let other = add("anthropic/claude-haiku-5.5:free");
+    let zero_price = add("google/gemma-4-26b-a4b-it:free");
+    let free_only = routing::evaluate(
+        &conn,
+        zero_price,
+        &RoutingPolicy {
+            free_only: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(free_only
+        .rejection_reasons
+        .iter()
+        .any(|reason| reason == "freeOnly"));
+    assert!(free_only.estimated_cost_usd.is_none());
+    let decide = |id, input_tokens, output_tokens| {
+        routing::evaluate(
+            &conn,
+            id,
+            &RoutingPolicy {
+                input_tokens,
+                output_tokens,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let at_limit = decide(id, 872000, 128000);
+    assert_eq!(at_limit.metrics["modelIndexCaps"]["context"], 1000000);
+    assert!(at_limit.metrics["quality"].is_null());
+    assert!(at_limit.metrics["speed"].is_null());
+    assert!(at_limit.estimated_cost_usd.is_none());
+    let rejects = |id, input, output, reason: &str| {
+        decide(id, input, output)
+            .rejection_reasons
+            .iter()
+            .any(|r| r == reason)
+    };
+    assert!(!rejects(id, 872000, 128000, "insufficientOrUnknownContext"));
+    assert!(!rejects(id, 872000, 128000, "insufficientOutputLimit"));
+    assert!(rejects(id, 872001, 128000, "insufficientOrUnknownContext"));
+    assert!(rejects(id, 1, 128001, "insufficientOutputLimit"));
+    assert!(!rejects(other, 1, 128001, "insufficientOutputLimit"));
+    assert!(decide(other, 1, 128001).metrics["modelIndexCaps"].is_null());
+    conn.execute("UPDATE models SET context_window=NULL WHERE id=?1", [id])
+        .unwrap();
+    assert!(rejects(id, 1, 1, "insufficientOrUnknownContext"));
+    let explicit = |input_tokens| {
+        routing::evaluate(
+            &conn,
+            id,
+            &RoutingPolicy {
+                input_tokens,
+                allow_unknown_context: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .rejection_reasons
+        .iter()
+        .any(|r| r == "insufficientOrUnknownContext")
+    };
+    assert!(!explicit(1));
+    assert!(explicit(1000001));
+    conn.execute(
+        "UPDATE metadata_sources SET enabled=0 WHERE id='public-index'",
+        [],
+    )
+    .unwrap();
+    assert!(!rejects(id, 1, 128001, "insufficientOutputLimit"));
+    assert!(decide(id, 1, 128001).metrics["modelIndexCaps"].is_null());
+}

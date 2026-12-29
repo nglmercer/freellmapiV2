@@ -11,7 +11,7 @@ const dist = path.resolve(process.env.DASHBOARD_DIST || 'client/dist')
 const fixture = path.resolve(process.env.CARGO_TARGET_DIR || 'target', 'debug', 'examples',
   process.platform === 'win32' ? 'dashboard_fixture.exe' : 'dashboard_fixture')
 assert(existsSync(fixture) && existsSync(path.join(dist, 'index.html')), 'Run bun run test:dashboard first')
-const suites = ['auth', 'analytics', 'manage', 'play', 'explore', 'smoke', 'baseline']
+const suites = ['auth', 'analytics', 'manage', 'play', 'explore', 'smoke', 'baseline', 'index']
 const selected = process.argv.slice(2)
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
@@ -20,7 +20,7 @@ try {
     const { run } = await import('./parity-' + name + '.mjs')
     mkdirSync('target', { recursive: true })
     const temp = mkdtempSync(path.resolve('target/dashboard-'))
-    const child = spawn(fixture, [dist, path.join(temp, 'fixture.db')], {
+    const child = spawn(fixture, [dist, path.join(temp, 'fixture.db'), name], {
       cwd: temp, stdio: ['ignore', 'pipe', 'inherit'],
     })
     const exit = once(child, 'exit')

@@ -6,6 +6,7 @@ import { t } from '@/i18n'
 import { capabilities, capability, number, pageSize, price, useData } from '@/components/explore/common'
 import { summarize, type Item } from '@/components/explore/metrics'
 import ModelDetail from '@/components/explore/ModelDetail.vue'
+import { home } from '@/components/explore/model-index'
 import Comparison from '@/components/explore/Comparison.vue'
 import SourceControls from '@/components/explore/SourceControls.vue'
 import MatchReview from '@/components/explore/MatchReview.vue'
@@ -66,7 +67,7 @@ function toggle({ id, label }: Item) {
   <div class="stack explore">
     <div>
       <h1 class="page-title">{{ t('metadata.title') }}</h1>
-      <p class="page-sub">{{ t('explore.description') }}</p>
+      <p class="page-sub">{{ t('explore.description') }} <a :href="home" target="_blank" rel="noreferrer">Model Index ↗</a></p>
     </div>
     <div class="tabs">
       <button v-for="name in ['explorer', 'sources', 'matches', 'simulator']" :key="name"

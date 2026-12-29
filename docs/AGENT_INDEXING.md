@@ -8,6 +8,8 @@ Artificial Analysis / Index Intelligence credentials.
 The dashboard and ranking enrichment read this index from disk. Values change
 infrequently; prefer careful, cited updates over frequent noisy churn.
 
+The bundled RemakeLive projection in `public-index/data/remakelive.json` is generated. Follow [the snapshot update procedure](../public-index/NOTICE.md) for upstream changes. Preserve exact route IDs, dated task scores and source attribution.
+
 ## Files
 
 | Path | Role |
