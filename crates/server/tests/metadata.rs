@@ -157,6 +157,46 @@ async fn public_index_preserves_scores_and_does_not_invent_missing_fields() {
             && r.scope == server::services::model_metadata::types::MetricScope::ProviderDeployment
     }));
 }
+
+#[tokio::test]
+async fn public_index_output_limit_is_deployment_scoped_and_enforced_by_routing() {
+    let _app = common::setup().await;
+    let id = model_id().await;
+    let mut index: Value =
+        serde_json::from_str(include_str!("fixtures/metadata/public-index.json")).unwrap();
+    let deployment = &mut index["models"][0]["deployments"][0];
+    deployment["maxOutput"] = json!(8192);
+    let rows = sources::parse("public-index", &index).unwrap();
+    let mut conn = db().lock().await;
+    persistence::ingest(&mut conn, "public-index", &rows).unwrap();
+    for (output_tokens, exceeds_limit) in [(8192, false), (8193, true)] {
+        let policy = RoutingPolicy {
+            input_tokens: 100,
+            output_tokens,
+            ..Default::default()
+        };
+        let decision = routing::evaluate(&conn, id, &policy).unwrap();
+        assert_eq!(
+            decision
+                .rejection_reasons
+                .iter()
+                .any(|r| r == "insufficientOutputLimit"),
+            exceeds_limit
+        );
+    }
+}
+
+#[test]
+fn public_index_omits_unknown_output_limits() {
+    let index = json!({"models": [{"id": "example", "deployments": [
+        {"platform": "google", "modelId": "example", "contextWindow": 8192},
+        {"platform": "groq", "modelId": "example", "maxOutput": null},
+        {"platform": "github", "modelId": "example", "maxOutput": 0}
+    ]}]});
+    let rows = sources::parse("public-index", &index).unwrap();
+    assert!(!rows.iter().any(|r| r.metric == "context.output"));
+}
+
 #[tokio::test]
 async fn reviewed_aliases_survive_source_refresh_and_index_updates() {
     let app = common::setup().await;

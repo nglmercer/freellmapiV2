@@ -611,6 +611,13 @@ pub fn parse(source: &str, data: &Value) -> Result<Vec<MetadataObservation>, Met
                     if let Some(n) = deployment.get("contextWindow").and_then(number) {
                         b.add("context.total", MetricValue::Number(n), None);
                     }
+                    if let Some(n) = deployment
+                        .get("maxOutput")
+                        .and_then(Value::as_f64)
+                        .filter(|n| *n > 0.0 && n.fract() == 0.0)
+                    {
+                        b.add("context.output", MetricValue::Number(n), None);
+                    }
                     if let Some(caps) = deployment.get("capabilities").and_then(Value::as_object) {
                         for (name, flag) in [
                             ("tools", "capability.tools"),
