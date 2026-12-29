@@ -1513,6 +1513,33 @@ mod tests {
     }
 
     #[test]
+    fn public_index_deployment_matches_once_across_identity_keys() {
+        use crate::services::rankings::sources::public_index::{
+            embedded_index_json, parse_public_index,
+        };
+        let model = "nvidia/llama-3.1-nemotron-70b-instruct";
+        let rows = parse_public_index(embedded_index_json(), chrono::Utc::now()).unwrap();
+        let index = rows
+            .iter()
+            .position(|row| row.source_slug.as_deref() == Some(model))
+            .unwrap();
+        let registry = HashMap::from([(model.to_string(), Some(7_i64))]);
+        let lookup = SourceLookup::new(&rows, &registry);
+        assert_eq!(
+            lookup.find(&identity("nvidia", model), 7),
+            Some((index, 1.0))
+        );
+        assert_eq!(
+            lookup.find(&identity("other", "reviewed-alias"), 7),
+            Some((index, 0.90))
+        );
+        assert_eq!(
+            lookup.find(&identity("other", "llama-3.1-nemotron-70b-instruct"), 8),
+            Some((index, 0.92))
+        );
+    }
+
+    #[test]
     fn curated_provider_duplicate_resolves_through_canonical_registry() {
         let benchmark = ExternalBenchmark {
             source_id: "aa-llama".to_string(),

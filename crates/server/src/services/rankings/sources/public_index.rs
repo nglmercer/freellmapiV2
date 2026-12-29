@@ -118,7 +118,8 @@ pub fn parse_public_index(
         }
 
         for deployment in model.deployments {
-            // Prefer provider model ids for matching; keep canonical id as source_id.
+            // SourceLookup derives bare and canonical keys from this same slug.
+            // A second benchmark would make those lookup keys ambiguous.
             let slug = if deployment.model_id.contains('/') {
                 deployment.model_id.clone()
             } else {
@@ -130,15 +131,6 @@ pub fn parse_public_index(
                     model.id, deployment.platform, deployment.model_id
                 ),
                 source_slug: Some(slug),
-                intelligence_score,
-                speed_tokens_per_sec,
-                fetched_at,
-                raw_updated_at: raw_updated_at.clone(),
-            });
-            // Also emit a bare model-id slug for matchers that ignore the platform prefix.
-            benchmarks.push(ExternalBenchmark {
-                source_id: format!("{}#{}", model.id, deployment.model_id),
-                source_slug: Some(deployment.model_id),
                 intelligence_score,
                 speed_tokens_per_sec,
                 fetched_at,
@@ -221,10 +213,11 @@ mod tests {
           }]
         }"#;
         let rows = parse_public_index(body, Utc::now()).unwrap();
-        assert!(rows.len() >= 2);
-        assert!(rows
-            .iter()
-            .any(|r| r.source_slug.as_deref() == Some("llama-3.3-70b-versatile")));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].source_slug.as_deref(),
+            Some("groq/llama-3.3-70b-versatile")
+        );
         assert_eq!(rows[0].intelligence_score, Some(44.8));
         assert_eq!(rows[0].speed_tokens_per_sec, Some(280.0));
     }
