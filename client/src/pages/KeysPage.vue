@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { locale, t } from '@/i18n'
+import { formatDateTime, t } from '@/i18n'
 import { apiFetch } from '@/lib/api'
 import { type Provider, type ProviderKey, keyStatus, providerOptions, useAction } from '@/lib/manage'
 import JoinCodePanel from '@/components/JoinCodePanel.vue'
@@ -50,12 +50,6 @@ const stats = computed(() => [
 
 function providerName(value: string) {
   return options.value.find(p => p.value === value)?.label ?? value
-}
-
-function checkedAt(raw: string) {
-  // SQLite datetime('now') has no timezone suffix, but stores UTC.
-  const stamp = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
-  return new Date(stamp).toLocaleString(locale.value)
 }
 
 async function load() {
@@ -129,7 +123,7 @@ function remove(key: ProviderKey) {
             <span>{{ key.label }}</span>
           </div>
           <small class="muted">
-            {{ key.lastCheckedAt ? t('keys.lastChecked') + ' ' + checkedAt(key.lastCheckedAt) : t('keys.neverChecked') }}
+            {{ key.lastCheckedAt ? t('keys.lastChecked') + ' ' + formatDateTime(key.lastCheckedAt) : t('keys.neverChecked') }}
           </small>
         </div>
         <span class="badge">{{ t('keys.status.' + keyStatus(key)) }}</span>

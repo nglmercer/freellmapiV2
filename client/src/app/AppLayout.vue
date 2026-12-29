@@ -1,51 +1,70 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useI18n } from '@/i18n'
+import { onErrorCaptured, ref, watch, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { t } from '@/i18n'
 import { signOut } from '@/lib/api'
+import { routes, loadFailure } from '@/router'
+import Preferences from './Preferences.vue'
 
 const route = useRoute()
-const router = useRouter()
-const { t, locale, setLocale } = useI18n()
-const isSetup = computed(() => route.path === '/setup')
+const failed = ref(false)
+const signingOut = ref(false)
+const logoutError = ref(false)
 
-const links = [
-  { to: '/playground', key: 'app.nav.playground', label: 'Playground' },
-  { to: '/media', key: 'app.nav.media', label: 'Media' },
-  { to: '/keys', key: 'app.nav.keys', label: 'Keys' },
-  { to: '/fallback', key: 'app.nav.fallback', label: 'Fallback' },
-  { to: '/models', key: 'metadata.explorer', label: 'Models' },
-  { to: '/analytics', key: 'app.nav.analytics', label: 'Analytics' },
-]
+onErrorCaptured((error) => {
+  console.error('Dashboard page failed', error)
+  failed.value = true
+  return false
+})
+function revealLink() {
+  document.querySelector('.nav a[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+onMounted(revealLink)
+watch(() => route.path, () => {
+  failed.value = false
+  revealLink()
+}, { flush: 'post' })
 
 async function logout() {
-  try { await signOut() } catch { /* ignore */ }
-  location.reload()
+  signingOut.value = true
+  try {
+    await signOut()
+    location.reload()
+  } catch {
+    logoutError.value = true
+    signingOut.value = false
+  }
 }
+function reload() { location.reload() }
 </script>
 
 <template>
-  <RouterView v-if="isSetup" />
-  <div v-else class="app-shell">
-    <header class="app-header">
+  <div class="app-shell">
+    <header v-if="route.path !== '/setup'" class="app-header">
       <div class="app-header-inner">
         <div class="row">
           <span class="brand-dot" />
           <span class="brand-name">FreeLLMAPI</span>
         </div>
         <nav class="nav">
-          <RouterLink v-for="l in links" :key="l.to" :to="l.to">{{ t(l.key) || l.label }}</RouterLink>
+          <RouterLink v-for="link in routes" :key="link.path" :to="link.path"
+            @mouseenter="link.component().catch(() => {})" @focus="link.component().catch(() => {})">
+            {{ t(link.key) }}
+          </RouterLink>
         </nav>
         <div class="header-actions">
-          <button class="btn btn-ghost" type="button" @click="setLocale(locale === 'en' ? 'es' : 'en')">
-            {{ locale.toUpperCase() }}
-          </button>
-          <button class="btn btn-ghost" type="button" @click="logout">{{ t('auth.signOut') || 'Sign out' }}</button>
+          <Preferences />
+          <button class="btn btn-ghost" type="button" :disabled="signingOut" @click="logout">{{ t('auth.signOut') }}</button>
         </div>
       </div>
+      <p v-if="logoutError" role="alert" class="flash">{{ t('auth.failed') }}</p>
     </header>
-    <main class="app-main">
-      <RouterView />
+    <main :class="{ 'app-main': route.path !== '/setup' }">
+      <div v-if="failed || loadFailure" class="empty">
+        <p role="alert">{{ t('app.pageLoadError') }}</p>
+        <button class="btn" @click="reload">{{ t('app.reload') }}</button>
+      </div>
+      <RouterView v-else :key="route.path" />
     </main>
   </div>
 </template>

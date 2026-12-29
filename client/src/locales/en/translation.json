@@ -4,6 +4,7 @@
     "loading": "Loading…",
     "toggleTheme": "Toggle theme",
     "nav": {
+      "providers": "Providers",
       "playground": "Playground",
       "keys": "Keys",
       "fallback": "Fallback",
@@ -709,7 +710,7 @@
     "storedNote": "Stored encrypted on this server.",
     "save": "Save key",
     "saving": "Saving…",
-    "saved": "Saved. The provider now takes part in routing.",
+    "saved": "Provider key saved.",
     "removed": "Key removed.",
     "failed": "Something went wrong. Try again.",
     "existingKeys": "Keys for this provider",
