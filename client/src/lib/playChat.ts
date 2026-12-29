@@ -104,8 +104,10 @@ export async function completeChat(body: object, reply: ChatMessage, signal: Abo
     attempts: Number(response.headers.get('X-Fallback-Attempts')),
   }
 
-  // Parallel calls may arrive interleaved. Preserve signatures needed for follow-up turns.
-  const calls = new Map<number, ToolCall>()
+  // OpenAI streams indexed fragments. The Google adapter sends complete calls
+  // with IDs but no index, possibly one call at position zero in each event.
+  const calls = new Map<number | string, ToolCall>()
+  const positions = new Map<number, number | string>()
   for await (const chunk of chunks(response)) {
     if (chunk.error) throw new Error(typeof chunk.error === 'string'
       ? chunk.error : chunk.error.message ?? t('playground.unknownError'))
@@ -116,9 +118,10 @@ export async function completeChat(body: object, reply: ChatMessage, signal: Abo
     if (part?.content) reply.content += part.content
     if (!part?.tool_calls?.length) continue
     for (const [position, delta] of part.tool_calls.entries()) {
-      const index = delta.index ?? position
-      const prior = calls.get(index)
-      calls.set(index, {
+      const slot = delta.index ?? (delta.id || positions.get(position)) ?? position
+      positions.set(position, slot)
+      const prior = calls.get(slot)
+      calls.set(slot, {
         type: 'function',
         id: delta.id || prior?.id || '',
         thought_signature: delta.thought_signature ?? prior?.thought_signature,

@@ -17,6 +17,10 @@ async function chat(page) {
   const delta = data => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: data }] }) + '\r\n\r\n'
   const headers = { 'X-Routed-Via': 'groq/org/demo', 'X-Fallback-Attempts': '2' }
   const stream = body => ({ contentType: 'text/event-stream', headers, body })
+  const parallel = ['calendar', 'weather'].map(name => ({
+    type: 'function', id: 'call_' + name, thought_signature: 'signature_' + name,
+    function: { name, arguments: '{}' },
+  }))
   const responses = [
     stream(delta({ content: 'Hello ' }) + delta({ content: '🪐' }) + 'data: [DONE]\n\n'),
     stream(delta({ tool_calls: [{ index: 0, type: 'function', id: 'call_1', function: { name: 'get_time', arguments: '{' } }] })
@@ -24,6 +28,8 @@ async function chat(page) {
     { json: { choices: [{ message: { content: 'It is noon.' } }], _routed_via: { platform: 'custom:1', model: 'beta' } } },
     stream(delta({ content: 'partial' })),
     { status: 502, json: { error: { upstream_status: 429, message: 'Slow down' } } },
+    stream(parallel.map(call => delta({ tool_calls: [call] })).join('') + 'data: [DONE]\n\n'),
+    stream(delta({ content: 'Sunny on Monday.' }) + 'data: [DONE]\n\n'),
   ]
   await page.route('**/api/providers', route => route.fulfill({ json: [{ id: 1, name: 'Test provider' }] }))
   await page.route('**/api/fallback', route => route.fulfill({ json: [
@@ -102,6 +108,23 @@ async function chat(page) {
   await button(page, 'Send').click()
   await expect(page.getByRole('log')).toContainText('HTTP 429: Slow down')
   assert(!JSON.stringify(requests[4]).includes('partial'))
+
+  // Google can stream each complete function call in its own event, without an index.
+  await button(page, 'Clear').click()
+  await page.locator('#tools').fill(JSON.stringify(parallel.map(call => ({
+    type: 'function', function: { name: call.function.name },
+  }))))
+  await prompt.fill('Weather on my next free day?')
+  await button(page, 'Send').click()
+  await label(page, 'Result for calendar (call_calendar)').fill('Monday')
+  await label(page, 'Result for weather (call_weather)').fill('Sunny')
+  await button(page, 'Send results').click()
+  await expect(page.getByRole('log')).toContainText('Sunny on Monday.')
+  assert.deepEqual(requests.at(-1).messages.slice(-3), [
+    { role: 'assistant', content: null, tool_calls: parallel },
+    { role: 'tool', content: 'Monday', tool_call_id: 'call_calendar' },
+    { role: 'tool', content: 'Sunny', tool_call_id: 'call_weather' },
+  ])
 
   // Playwright's route.fulfill buffers the entire body. Simulate a still-open
   // fetch stream with a split UTF-8 character and verify rendering before EOF.
