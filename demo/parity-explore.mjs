@@ -154,6 +154,7 @@ export async function run(page) {
     summary: { fetched: 48, matched: 9, changed: 1 },
   }] }))
   await click('Sources')
+  await expect(page.getByText(/huggingface_metadata_repos/)).toBeVisible()
   const source = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /public-index/ }) })
   const ttl = label('Refresh interval public-index')
   await ttl.fill('299')
@@ -189,6 +190,21 @@ export async function run(page) {
   await click('Audit history')
   await expect(page.getByText(/Different revision/)).toBeVisible()
   await mobile()
+
+  // A local identity alias provides a real canonical ID without adding scores.
+  const { canonicalModelId } = await create('/api/models/rankings/aliases', {
+    modelDbId: alpha, source: 'fixture-local', sourceModelId: 'known-alias',
+  })
+  const reason = 'Validated alias against fixture identity'
+  await label('Reason for this decision').fill(reason)
+  await label('Canonical ID').fill(String(canonicalModelId))
+  expect(await mutate('Approve link', '/api/metadata/matches/' + match.id + '/resolve'))
+    .toEqual({ canonicalModelId, reason })
+  await select('Status', 'matched')
+  await click('Audit history')
+  await expect(page.getByText(/Validated alias against fixture identity/)).toBeVisible()
+  const audit = await read('/api/metadata/matches/' + match.id + '/audit')
+  expect(audit.data[0]).toMatchObject({ decision: 'matched', canonicalModelId, reason })
 
   // Catalog fixtures exercise page boundaries and provenance without inventing
   // any public-index benchmark scores. The two model versions must stay separate.

@@ -346,8 +346,7 @@
       "enabled": "Enabled",
       "qualityScored": "Quality scored",
       "speedMeasured": "Speed measured",
-      "freeCount": "{{count}} free",
-      "addKey": "Add a benchmark key"
+      "freeCount": "{{count}} free"
     },
     "metrics": {
       "quality": "Quality",
@@ -405,7 +404,6 @@
     "showUnconfigured": "Show {{count}} unconfigured",
     "hideUnconfigured": "Hide unconfigured",
     "short": {
-      "needsKey": "Needs benchmark key",
       "awaiting": "After first request"
     },
     "syncResult": {
@@ -556,7 +554,7 @@
     "loading": "Loading…",
     "refresh": "Refresh enabled sources",
     "configured": "Configured",
-    "notConfigured": "Credentials missing",
+    "notConfigured": "Not configured",
     "lastSuccess": "Last success",
     "fetched": "Fetched",
     "matched": "Matched",
@@ -628,7 +626,6 @@
     "disabled": "Disabled",
     "range": "Showing {{from}}–{{to}} of {{total}}",
     "page": "Page {{page}} of {{pages}}",
-    "addBenchmarkKey": "Add benchmark key",
     "priceShort": "In / out per 1M",
     "pagination": "Pagination",
     "selectUpTo": "Select up to {{max}} deployments to compare.",
@@ -729,15 +726,13 @@
     "status": {
       "synced": "Synced",
       "notSynced": "Not synced yet",
-      "needsKey": "Needs a key",
       "disabled": "Disabled",
       "waiting": "Waiting to retry",
       "saveFailed": "Save failed",
       "duplicates": "Duplicates skipped",
-      "failed": "Failed"
+      "failed": "Failed",
+      "notConfigured": "Not configured"
     },
-    "keyConfigured": "Key set",
-    "keyMissing": "No key",
     "lastSuccess": "Last success",
     "lastFailure": "Last failure",
     "refreshEvery": "Refresh every",
@@ -747,7 +742,7 @@
     "save": "Save",
     "intervalRange": "Enter a value from {{min}} to {{max}} seconds.",
     "error": {
-      "notConfigured": "Add the key in Configure providers to fetch this source.",
+      "notConfigured": "Set huggingface_metadata_repos in the [sources] section of config.toml.",
       "persistenceFailed": "The last sync could not save its results. The database was busy; the next sync retries.",
       "duplicates": "The feed listed some models twice. Duplicates are skipped.",
       "backoff": "Fetching is paused after repeated failures. It retries automatically."

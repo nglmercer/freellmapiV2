@@ -14,7 +14,7 @@ interface Run {
 }
 
 const statuses: Record<string, string> = {
-  fetched: 'synced', notModified: 'synced', never: 'notSynced', notConfigured: 'needsKey',
+  fetched: 'synced', notModified: 'synced', never: 'notSynced', notConfigured: 'notConfigured',
   disabled: 'disabled', backoff: 'waiting', persistenceFailed: 'saveFailed', duplicateIdentity: 'duplicates',
 }
 function status(code: string) {
@@ -91,7 +91,8 @@ function edit(event: Event, id: string) {
         {{ s.license }} · {{ s.domains.join(', ') }}
       </p>
       <p class="compact">{{ t('sources.lastSuccess') }} {{ timestamp(s.lastSuccess) }} · {{ t('sources.lastFailure') }} {{ timestamp(s.lastFailure) }}</p>
-      <p v-if="s.error">{{ explain(s.error) }}</p>
+      <p v-if="!s.configured && s.id === 'huggingface'">{{ t('sources.error.notConfigured') }}</p>
+      <p v-else-if="s.error">{{ explain(s.error) }}</p>
       <form class="row controls" @submit.prevent="update(s.id, { ttlSeconds: drafts[s.id] })">
         <label class="field">{{ t('sources.intervalSeconds') }}
           <input class="input" type="number" required min="300" max="604800"

@@ -346,8 +346,7 @@
       "enabled": "Activados",
       "qualityScored": "Con calidad",
       "speedMeasured": "Con velocidad medida",
-      "freeCount": "{{count}} gratis",
-      "addKey": "Añade una clave de benchmarks"
+      "freeCount": "{{count}} gratis"
     },
     "metrics": {
       "quality": "Calidad",
@@ -405,7 +404,6 @@
     "showUnconfigured": "Mostrar {{count}} sin configurar",
     "hideUnconfigured": "Ocultar sin configurar",
     "short": {
-      "needsKey": "Requiere clave de benchmarks",
       "awaiting": "Tras la primera petición"
     },
     "syncResult": {
@@ -556,7 +554,7 @@
     "loading": "Cargando…",
     "refresh": "Actualizar fuentes activas",
     "configured": "Configurada",
-    "notConfigured": "Faltan credenciales",
+    "notConfigured": "Sin configurar",
     "lastSuccess": "Última actualización correcta",
     "fetched": "Recibidos",
     "matched": "Vinculados",
@@ -628,7 +626,6 @@
     "disabled": "Desactivado",
     "range": "Mostrando {{from}}–{{to}} de {{total}}",
     "page": "Página {{page}} de {{pages}}",
-    "addBenchmarkKey": "Añadir clave de benchmarks",
     "priceShort": "Entrada / salida por 1M",
     "pagination": "Paginación",
     "selectUpTo": "Selecciona hasta {{max}} despliegues para comparar.",
@@ -729,15 +726,13 @@
     "status": {
       "synced": "Sincronizada",
       "notSynced": "Sin sincronizar",
-      "needsKey": "Requiere clave",
       "disabled": "Desactivada",
       "waiting": "Esperando reintento",
       "saveFailed": "Error al guardar",
       "duplicates": "Duplicados omitidos",
-      "failed": "Con error"
+      "failed": "Con error",
+      "notConfigured": "Sin configurar"
     },
-    "keyConfigured": "Clave configurada",
-    "keyMissing": "Sin clave",
     "lastSuccess": "Último éxito",
     "lastFailure": "Último fallo",
     "refreshEvery": "Actualizar cada",
@@ -747,7 +742,7 @@
     "save": "Guardar",
     "intervalRange": "Introduce un valor entre {{min}} y {{max}} segundos.",
     "error": {
-      "notConfigured": "Añade la clave en Configurar proveedores para consultar esta fuente.",
+      "notConfigured": "Configura huggingface_metadata_repos en la sección [sources] de config.toml.",
       "persistenceFailed": "La última sincronización no pudo guardar sus resultados porque la base de datos estaba ocupada. La siguiente lo reintenta.",
       "duplicates": "El origen listó algunos modelos dos veces. Los duplicados se omiten.",
       "backoff": "La consulta está en pausa tras fallos repetidos. Reintenta sola."
